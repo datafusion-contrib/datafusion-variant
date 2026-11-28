@@ -55,20 +55,19 @@ Versions follow the scheme described in [Versioning][versioning].
 
 To release a new version, for example `56.1.0`:
 
-1. Create and merge a pull request that changes `version`. 
-   See [#214][version-pr] for an example.
+1. Create and merge a pull request that changes `version` in `Cargo.toml` and
+   `Cargo.lock`. See [#214][version-pr] for an example.
 
-2. Publish to [crates.io]. From a `main` clean checkout:
+2. Publish to [crates.io]. From a clean checkout of `main`:
 
    ```sh
    cargo publish -p datafusion-variant
    ```
 
-3. Create a GitHub release (release notes, etc)
+3. Create a GitHub release (tag, release notes, etc.) for the published commit:
 
    ```sh
-   git rev-parse origin/main # get sha
-   gh release create 56.1.0 --target origin/main --title 56.1.0 --generate-notes
+   gh release create 56.1.0 --target $(git rev-parse HEAD) --title 56.1.0 --generate-notes
    ```
 
 ## Benchmarks
@@ -83,4 +82,3 @@ See [Benchmarks](benchmarks.md) for the function benchmarks and JSONBench.
 [versioning]: https://github.com/datafusion-contrib/datafusion-variant#versioning
 [version-pr]: https://github.com/datafusion-contrib/datafusion-variant/pull/214
 [crates.io]: https://crates.io/
-[crate]: https://crates.io/crates/datafusion-variant
