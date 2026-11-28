@@ -17,7 +17,9 @@ such data to [Apache Parquet](https://parquet.apache.org/) files.
 > [!NOTE]
 > This crate is under active development and aims to match
 > [Apache Spark](https://spark.apache.org/) Variant behavior. Compatibility is
-> incomplete, and APIs may change. See the
+> incomplete, and APIs may change. See
+> [Spark compatibility](https://datafusion-contrib.github.io/datafusion-variant/spark-compatibility.html)
+> for known differences, and the
 > [roadmap](https://github.com/datafusion-contrib/datafusion-variant/issues/69)
 > for more details.
 <!-- docs-intro-end -->
@@ -67,6 +69,16 @@ Add the crate to your project and call `register_all` on your DataFusion
 access in SQL. The [getting started guide][getting-started] walks through the
 setup and the bundled `dfv` SQL shell, and the [cookbook][cookbook] shows common
 tasks: converting JSON, querying fields, and reading and writing Parquet.
+
+## Versioning
+
+The major version of `datafusion-variant` matches the major version of
+DataFusion. For example, `datafusion-variant` `56.a.b` works with DataFusion
+`56.x.y`.
+
+Minor and patch versions are independent of DataFusion's: `datafusion-variant`
+`56.1.0` has no relationship to DataFusion `56.1.0`, and any `56.a.b` release of
+this crate works with any `56.x.y` release of DataFusion.
 
 ## Documentation
 
