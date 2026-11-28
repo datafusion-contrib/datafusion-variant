@@ -49,6 +49,37 @@ uvx --with-requirements docs/requirements.txt --from sphinx sphinx-build -W --ke
 Then open `target/docs/index.html`. CI runs the same build, and warnings such as
 broken links between pages fail it.
 
+## Releases
+
+Versions follow the scheme described in [Versioning][versioning]: the
+major version matches the DataFusion major version, and minor and patch versions
+are independent.
+
+To release a new version, for example `56.1.0`:
+
+1. Update the version. Open a pull request that changes `version` in the root
+   `Cargo.toml` and updates `Cargo.lock` (run `cargo check`), then merge it.
+   See [#214][version-pr] for an example.
+
+2. Publish to [crates.io]. From a clean checkout of the merged commit on `main`,
+   run:
+
+   ```sh
+   cargo publish -p datafusion-variant
+   ```
+
+   This requires a crates.io token (`cargo login`) for an owner of the
+   [`datafusion-variant`][crate] crate. Add `--dry-run` to check the package
+   without uploading it.
+
+3. Tag the release. Tag the published commit with the version number and push
+   the tag to this repository:
+
+   ```sh
+   git tag 56.1.0
+   git push git@github.com:datafusion-contrib/datafusion-variant.git 56.1.0
+   ```
+
 ## Benchmarks
 
 See [Benchmarks](benchmarks.md) for the function benchmarks and JSONBench.
@@ -58,3 +89,7 @@ See [Benchmarks](benchmarks.md) for the function benchmarks and JSONBench.
 [roadmap]: https://github.com/datafusion-contrib/datafusion-variant/issues/69
 [Sphinx]: https://www.sphinx-doc.org/
 [uv]: https://docs.astral.sh/uv/
+[versioning]: https://github.com/datafusion-contrib/datafusion-variant#versioning
+[version-pr]: https://github.com/datafusion-contrib/datafusion-variant/pull/214
+[crates.io]: https://crates.io/
+[crate]: https://crates.io/crates/datafusion-variant
