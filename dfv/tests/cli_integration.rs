@@ -759,8 +759,7 @@ fn test_load_bsky_reads_file_range() {
 }
 
 /// `load_bsky(first, last)` divides the files evenly among
-/// `target_partitions` partitions that are read in parallel: 5 files and 2
-/// target partitions are scanned as 2 partitions, and every file is read.
+/// `target_partitions` partitions that are read in parallel.
 #[test]
 fn test_load_bsky_reads_file_range_in_parallel() {
     let temp_dir = tempfile::tempdir().unwrap();

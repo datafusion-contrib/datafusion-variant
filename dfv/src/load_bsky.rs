@@ -4,15 +4,16 @@
 //!
 //! `load_bsky(n)` returns the `n`th file of the [ClickHouse Bluesky dataset]
 //! as a table with a single `json_data` column holding one JSON document per
-//! row, and `load_bsky(first, last)` returns files `first` to `last` in order.
+//! row.
+//!
+//! `load_bsky(first, last)` returns multiple files, `first` to `last`
+//!
 //! Files are read from `DFV_BSKY_DIR` (default `data/bluesky`), for example
 //! `data/bluesky/file_0001.json.gz`.
 //!
-//! Missing files are downloaded first (about 135 MB per file). A range is
-//! divided evenly among up to `datafusion.execution.target_partitions`
-//! partitions that are read in parallel, so rows from different files are
-//! interleaved. Each partition reads its files one at a time as the query
-//! consumes them, so a range does not have to fit in memory.
+//!
+//! Missing files are downloaded first (about 135 MB per file). Files are parsed
+//! incrementally and in parallel with multiple CPU cores.
 //!
 //! [ClickHouse Bluesky dataset]: https://clickhouse.com/docs/getting-started/example-datasets/bluesky
 
@@ -85,21 +86,16 @@ impl TableFunctionImpl for LoadBskyFunc {
         let target_partitions = args.session().config().target_partitions();
         let partitions = split_files(files, target_partitions)
             .into_iter()
-            .map(|files| {
-                Arc::new(BskyFiles {
-                    schema: Arc::clone(&schema),
-                    dir: dir.clone(),
-                    files,
-                }) as Arc<dyn PartitionStream>
-            })
+            .map(|files| Arc::new(BskyFiles::new(&schema, &dir, files)) as Arc<dyn PartitionStream>)
             .collect();
         Ok(Arc::new(StreamingTable::try_new(schema, partitions)?))
     }
 }
 
-/// Divide `files` into at most `target_partitions` contiguous ranges whose
-/// lengths differ by at most one. For example, files `1..=10` and 4 target
-/// partitions gives `[1..=3, 4..=6, 7..=8, 9..=10]`.
+/// Evenly divide `files` into at most `target_partitions` contiguous ranges
+///
+/// For example, with files `1..=10` and 4 target partitions results in 4 ranges
+/// `[1..=3, 4..=6, 7..=8, 9..=10]`.
 fn split_files(files: RangeInclusive<i64>, target_partitions: usize) -> Vec<RangeInclusive<i64>> {
     let num_files = files.end() - files.start() + 1;
     let num_partitions = (target_partitions.max(1) as i64).min(num_files);
@@ -124,13 +120,25 @@ fn bsky_schema() -> SchemaRef {
     )]))
 }
 
-/// Bluesky files read in order as one partition of a `load_bsky` scan. Each
-/// file is downloaded if needed when the scan reaches it.
+/// Bluesky files read in order as one partition of a `load_bsky` scan.
+///
+/// Each file is downloaded if needed when the scan reaches it.
 #[derive(Debug)]
 struct BskyFiles {
     schema: SchemaRef,
     dir: PathBuf,
     files: RangeInclusive<i64>,
+}
+
+impl BskyFiles {
+    /// Create a partition that reads the numbered `files` from `dir`.
+    fn new(schema: &SchemaRef, dir: &Path, files: RangeInclusive<i64>) -> Self {
+        Self {
+            schema: Arc::clone(schema),
+            dir: dir.to_path_buf(),
+            files,
+        }
+    }
 }
 
 impl PartitionStream for BskyFiles {
