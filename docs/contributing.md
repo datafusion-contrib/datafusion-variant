@@ -51,33 +51,24 @@ broken links between pages fail it.
 
 ## Releases
 
-Versions follow the scheme described in [Versioning][versioning]: the
-major version matches the DataFusion major version, and minor and patch versions
-are independent.
+Versions follow the scheme described in [Versioning][versioning].
 
 To release a new version, for example `56.1.0`:
 
-1. Update the version. Open a pull request that changes `version` in the root
-   `Cargo.toml` and updates `Cargo.lock` (run `cargo check`), then merge it.
+1. Create and merge a pull request that changes `version`. 
    See [#214][version-pr] for an example.
 
-2. Publish to [crates.io]. From a clean checkout of the merged commit on `main`,
-   run:
+2. Publish to [crates.io]. From a `main` clean checkout:
 
    ```sh
    cargo publish -p datafusion-variant
    ```
 
-   This requires a crates.io token (`cargo login`) for an owner of the
-   [`datafusion-variant`][crate] crate. Add `--dry-run` to check the package
-   without uploading it.
-
-3. Tag the release. Tag the published commit with the version number and push
-   the tag to this repository:
+3. Create a GitHub release (release notes, etc)
 
    ```sh
-   git tag 56.1.0
-   git push git@github.com:datafusion-contrib/datafusion-variant.git 56.1.0
+   git rev-parse origin/main # get sha
+   gh release create 56.1.0 --target origin/main --title 56.1.0 --generate-notes
    ```
 
 ## Benchmarks
