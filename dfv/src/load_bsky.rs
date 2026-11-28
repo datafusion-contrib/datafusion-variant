@@ -6,11 +6,10 @@
 //! as a table with a single `json_data` column holding one JSON document per
 //! row.
 //!
-//! `load_bsky(first, last)` returns multiple files, `first` to `last`
+//! `load_bsky(first, last)` returns multiple files, `first` to `last`.
 //!
 //! Files are read from `DFV_BSKY_DIR` (default `data/bluesky`), for example
 //! `data/bluesky/file_0001.json.gz`.
-//!
 //!
 //! Missing files are downloaded first (about 135 MB per file). Files are parsed
 //! incrementally and in parallel with multiple CPU cores.
@@ -92,9 +91,9 @@ impl TableFunctionImpl for LoadBskyFunc {
     }
 }
 
-/// Evenly divide `files` into at most `target_partitions` contiguous ranges
+/// Evenly divide `files` into at most `target_partitions` contiguous ranges.
 ///
-/// For example, with files `1..=10` and 4 target partitions results in 4 ranges
+/// For example, files `1..=10` and 4 target partitions result in 4 ranges:
 /// `[1..=3, 4..=6, 7..=8, 9..=10]`.
 fn split_files(files: RangeInclusive<i64>, target_partitions: usize) -> Vec<RangeInclusive<i64>> {
     let num_files = files.end() - files.start() + 1;
