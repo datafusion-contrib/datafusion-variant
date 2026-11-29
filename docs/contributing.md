@@ -49,6 +49,27 @@ uvx --with-requirements docs/requirements.txt --from sphinx sphinx-build -W --ke
 Then open `target/docs/index.html`. CI runs the same build, and warnings such as
 broken links between pages fail it.
 
+## Releases
+
+Versions follow the scheme described in [Versioning][versioning].
+
+To release a new version, for example `56.1.0`:
+
+1. Create and merge a pull request that changes `version` in `Cargo.toml` and
+   `Cargo.lock`. See [#214][version-pr] for an example.
+
+2. Publish to [crates.io]. From a clean checkout of `main`:
+
+   ```sh
+   cargo publish -p datafusion-variant
+   ```
+
+3. Create a GitHub release (tag, release notes, etc.) for the published commit:
+
+   ```sh
+   gh release create 56.1.0 --target $(git rev-parse HEAD) --title 56.1.0 --generate-notes
+   ```
+
 ## Benchmarks
 
 See [Benchmarks](benchmarks.md) for the function benchmarks and JSONBench.
@@ -58,3 +79,6 @@ See [Benchmarks](benchmarks.md) for the function benchmarks and JSONBench.
 [roadmap]: https://github.com/datafusion-contrib/datafusion-variant/issues/69
 [Sphinx]: https://www.sphinx-doc.org/
 [uv]: https://docs.astral.sh/uv/
+[versioning]: https://github.com/datafusion-contrib/datafusion-variant#versioning
+[version-pr]: https://github.com/datafusion-contrib/datafusion-variant/pull/214
+[crates.io]: https://crates.io/
