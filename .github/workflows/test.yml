@@ -62,6 +62,21 @@ jobs:
           cargo nextest run
           cargo test --doc
 
+  msrv:
+    name: Check minimum supported Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@master
+
+      - name: Install cargo-msrv
+        uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+        with:
+          tool: cargo-msrv
+
+      - name: Verify MSRV
+        run: cargo msrv --output-format json --log-target stdout verify --package datafusion-variant
+
   fmt:
     runs-on: ubuntu-slim
     steps:
