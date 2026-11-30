@@ -225,6 +225,41 @@ mod tests {
         }
     }
 
+    /// Names of the scalar and aggregate functions registered in `ctx`.
+    fn function_names(ctx: &SessionContext) -> std::collections::BTreeSet<String> {
+        let state = ctx.state();
+        state
+            .scalar_functions()
+            .keys()
+            .chain(state.aggregate_functions().keys())
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn register_spark_4_2_adds_only_spark_functions() -> Result<()> {
+        let builtin = function_names(&SessionContext::new());
+        let mut ctx = SessionContext::new();
+        register_spark(&mut ctx, SparkVersion::V4_2)?;
+        let added: Vec<_> = function_names(&ctx).difference(&builtin).cloned().collect();
+        assert_eq!(
+            added,
+            [
+                "is_valid_variant",
+                "is_variant_null",
+                "parse_json",
+                "schema_of_variant",
+                "schema_of_variant_agg",
+                "to_json",
+                "to_variant_object",
+                "try_parse_json",
+                "try_variant_get",
+                "variant_get",
+            ]
+        );
+        Ok(())
+    }
+
     /// A `PARQUET` table factory the session already has is wrapped, not replaced.
     #[tokio::test]
     async fn register_all_wraps_existing_parquet_factory() -> Result<()> {

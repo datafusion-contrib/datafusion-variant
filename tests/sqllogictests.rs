@@ -12,7 +12,7 @@ use datafusion_sqllogictest::{
     DFColumnType, DFOutput, DFSqlLogicTestError, TestContext, convert_batches,
     convert_schema_to_types,
 };
-use datafusion_variant::{SparkVersion, register_all, register_spark};
+use datafusion_variant::register_all;
 use parquet_variant::{EMPTY_VARIANT_METADATA_BYTES, Uuid, Variant, VariantBuilderExt};
 use parquet_variant_compute::{
     VariantArray, VariantArrayBuilder, VariantType, json_to_variant, shred_variant,
@@ -207,11 +207,7 @@ async fn run_sqllogictests() -> Result<(), Box<dyn std::error::Error>> {
                 SessionContext::new()
             };
 
-        if relative_path == Path::new("register_spark_4_2.slt") {
-            register_spark(&mut ctx, SparkVersion::V4_2)?;
-        } else {
-            register_all(&mut ctx)?;
-        }
+        register_all(&mut ctx)?;
 
         // Allow querying files directly: `SELECT ... FROM '<path>'`
         let ctx = ctx.enable_url_table();
