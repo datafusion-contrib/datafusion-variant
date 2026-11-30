@@ -34,6 +34,11 @@ async fn main() -> datafusion::error::Result<()> {
 > existing functions with the same names and the type planner, and clears prepared
 > statements.
 
+`register_spark(&mut ctx, SparkVersion::V4_2)` sets up the session the same way,
+but installs only the Variant functions of Spark 4.2.0, without functions from
+later Spark releases or this crate's own. See
+[Spark compatibility](spark-compatibility.md).
+
 Congratulations, you can now query semi-structured data with the Variant type!
 
 ## Run SQL
