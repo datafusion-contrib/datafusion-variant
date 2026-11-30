@@ -75,7 +75,7 @@ jobs:
           tool: cargo-msrv
 
       - name: Verify MSRV
-        run: cargo msrv --output-format json --log-target stdout verify --package datafusion-variant
+        run: cargo msrv --output-format json --log-target stdout verify --workspace
 
   fmt:
     runs-on: ubuntu-slim

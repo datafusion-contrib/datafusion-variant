@@ -3,7 +3,7 @@ name = "datafusion-variant"
 description = "Parquet Variant semi-structured data support for Apache DataFusion"
 version = "56.0.0"
 edition = "2024"
-rust-version = "1.95.0"
+rust-version.workspace = true
 license = "Apache-2.0"
 repository = "https://github.com/datafusion-contrib/datafusion-variant"
 homepage = "https://datafusion-contrib.github.io/datafusion-variant/"
@@ -68,6 +68,9 @@ harness = false
 members = ["dfv"]
 # Include `dfv` so `cargo run --bin dfv` and `cargo test` work from the root.
 default-members = [".", "dfv"]
+
+[workspace.package]
+rust-version = "1.95.0"
 
 [workspace.dependencies]
 datafusion = "56"
