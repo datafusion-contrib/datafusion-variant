@@ -4,11 +4,13 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    target-branch: main
     allow:
       - dependency-name: "arrow*"
       - dependency-name: "parquet*"
       - dependency-name: "datafusion*"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       arrow-parquet:
         patterns:
