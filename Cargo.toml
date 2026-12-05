@@ -73,11 +73,11 @@ default-members = [".", "dfv"]
 rust-version = "1.95.0"
 
 [workspace.dependencies]
-datafusion = "56"
-datafusion-cli = "56"
-datafusion-doc = "56"
-datafusion-macros = "56"
-datafusion-sqllogictest = "56"
+datafusion = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/core" }
+datafusion-cli = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion-cli" }
+datafusion-doc = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/doc" }
+datafusion-macros = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/macros" }
+datafusion-sqllogictest = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/sqllogictest" }
 arrow = "60.2"
 parquet = { version = "60.2", features = ["variant_experimental"] }
 async-trait = "0.1"
