@@ -298,7 +298,7 @@ impl PhysicalExpr for VariantFromPartsExpr {
             let present = arrays[1..].iter().map(|a| a.logical_nulls()).try_fold(
                 None::<BooleanBuffer>,
                 |acc, n| {
-                    let Some(n) = n else { return None };
+                    let n = n?;
                     Some(Some(match acc {
                         None => n.inner().clone(),
                         Some(acc) => &acc | n.inner(),

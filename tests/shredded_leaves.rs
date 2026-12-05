@@ -91,7 +91,7 @@ async fn shredded_getters_read_fewer_bytes() {
             "SELECT id, try_variant_get(v, '$.y.z', 'BIGINT') AS z FROM p {filter} ORDER BY id"
         ),
         format!("SELECT id, to_json(variant_get(v, '$.y')) AS y FROM p {filter} ORDER BY id"),
-        format!("SELECT sum(try_variant_get(v, '$.x', 'BIGINT')) AS s FROM p"),
+        "SELECT sum(try_variant_get(v, '$.x', 'BIGINT')) AS s FROM p".to_string(),
     ] {
         let (result, bytes, explain) = run(&ctx, &sql).await;
         // Reference: the same query against the in-memory table.
