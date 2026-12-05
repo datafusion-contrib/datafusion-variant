@@ -73,11 +73,11 @@ default-members = [".", "dfv"]
 rust-version = "1.95.0"
 
 [workspace.dependencies]
-datafusion = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/core" }
-datafusion-cli = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion-cli" }
-datafusion-doc = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/doc" }
-datafusion-macros = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/macros" }
-datafusion-sqllogictest = { path = "/Users/adrian/GitHub/datafusion/.claude/worktrees/variant-shredded-fields-adapter-e861c2/datafusion/sqllogictest" }
+datafusion = { git = "https://github.com/adriangb/datafusion.git", branch = "prototype-variant-shredded-leaves" }
+datafusion-cli = { git = "https://github.com/adriangb/datafusion.git", branch = "prototype-variant-shredded-leaves" }
+datafusion-doc = { git = "https://github.com/adriangb/datafusion.git", branch = "prototype-variant-shredded-leaves" }
+datafusion-macros = { git = "https://github.com/adriangb/datafusion.git", branch = "prototype-variant-shredded-leaves" }
+datafusion-sqllogictest = { git = "https://github.com/adriangb/datafusion.git", branch = "prototype-variant-shredded-leaves" }
 arrow = "60.2"
 parquet = { version = "60.2", features = ["variant_experimental"] }
 async-trait = "0.1"
