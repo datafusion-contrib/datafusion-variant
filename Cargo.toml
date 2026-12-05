@@ -73,11 +73,11 @@ default-members = [".", "dfv"]
 rust-version = "1.95.0"
 
 [workspace.dependencies]
-datafusion = "56"
-datafusion-cli = "56"
-datafusion-doc = "56"
-datafusion-macros = "56"
-datafusion-sqllogictest = "56"
+datafusion = { git = "https://github.com/adriangb/datafusion.git", branch = "variant-shredded-deps" }
+datafusion-cli = { git = "https://github.com/adriangb/datafusion.git", branch = "variant-shredded-deps" }
+datafusion-doc = { git = "https://github.com/adriangb/datafusion.git", branch = "variant-shredded-deps" }
+datafusion-macros = { git = "https://github.com/adriangb/datafusion.git", branch = "variant-shredded-deps" }
+datafusion-sqllogictest = { git = "https://github.com/adriangb/datafusion.git", branch = "variant-shredded-deps" }
 arrow = "60.2"
 parquet = { version = "60.2", features = ["variant_experimental"] }
 async-trait = "0.1"
