@@ -92,6 +92,9 @@ use std::sync::Arc;
 
 /// Register all Variant functionality with a DataFusion [`SessionContext`]
 ///
+/// This is the Spark 4.2 surface installed by [`register_spark`], plus
+/// `variant_delete` from Spark 4.3 and this crate's own functions.
+///
 /// JSON display applies to DataFusion's extension-aware formatters, including
 /// `DataFrame::show` and `DataFrame::to_string`.
 /// `DESCRIBE`, `SHOW COLUMNS`, and `information_schema.columns` report top-level
@@ -106,6 +109,57 @@ use std::sync::Arc;
 /// preparing statements: installing the type planner rebuilds the session state
 /// and clears prepared statements.
 pub fn register_all(ctx: &mut SessionContext) -> Result<()> {
+    register_spark(ctx, SparkVersion::V4_2)?;
+    for udf in [
+        ScalarUDF::new_from_impl(VariantDeleteUdf::default()),
+        ScalarUDF::new_from_impl(VariantObjectConstruct::default()),
+        ScalarUDF::new_from_impl(VariantObjectKeys::default()),
+        ScalarUDF::new_from_impl(VariantObjectInsert::default()),
+        ScalarUDF::new_from_impl(VariantListConstruct::default()),
+        ScalarUDF::new_from_impl(VariantListInsert::default()),
+    ] {
+        ctx.register_udf(Arc::new(udf))?;
+    }
+    Ok(())
+}
+
+/// Apache Spark release whose Variant SQL surface [`register_spark`] installs
+///
+/// A release is added once all of its Variant functions are implemented. See
+/// [later Spark releases] for what each adds.
+///
+/// [later Spark releases]: https://datafusion-contrib.github.io/datafusion-variant/spark-compatibility.html#later-spark-releases
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SparkVersion {
+    /// Apache Spark 4.2.0
+    V4_2,
+}
+
+/// Register the Variant type and the Variant SQL functions of one Spark release
+///
+/// Unlike [`register_all`], this registers no function that `version` lacks,
+/// including this crate's own extensions. Session setup is the same as for
+/// [`register_all`].
+///
+/// ```
+/// use datafusion::prelude::*;
+/// use datafusion_variant::{SparkVersion, register_spark};
+///
+/// # #[tokio::main]
+/// # async fn main() -> datafusion::error::Result<()> {
+/// let mut ctx = SessionContext::new();
+/// register_spark(&mut ctx, SparkVersion::V4_2)?;
+/// # Ok(())
+/// # }
+/// ```
+pub fn register_spark(ctx: &mut SessionContext, version: SparkVersion) -> Result<()> {
+    match version {
+        SparkVersion::V4_2 => register_spark_4_2(ctx),
+    }
+}
+
+fn register_spark_4_2(ctx: &mut SessionContext) -> Result<()> {
     {
         let state = ctx.state_ref();
         let mut state = state.write();
@@ -127,12 +181,6 @@ pub fn register_all(ctx: &mut SessionContext) -> Result<()> {
         ScalarUDF::new_from_impl(IsVariantNullUdf::default()),
         ScalarUDF::new_from_impl(IsValidVariantUdf::default()),
         ScalarUDF::new_from_impl(SchemaOfVariantUdf::default()),
-        ScalarUDF::new_from_impl(VariantObjectConstruct::default()),
-        ScalarUDF::new_from_impl(VariantObjectKeys::default()),
-        ScalarUDF::new_from_impl(VariantObjectInsert::default()),
-        ScalarUDF::new_from_impl(VariantDeleteUdf::default()),
-        ScalarUDF::new_from_impl(VariantListConstruct::default()),
-        ScalarUDF::new_from_impl(VariantListInsert::default()),
     ] {
         ctx.register_udf(Arc::new(udf))?;
     }
@@ -175,6 +223,41 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.inner.create(state, cmd).await
         }
+    }
+
+    /// Names of the scalar and aggregate functions registered in `ctx`.
+    fn function_names(ctx: &SessionContext) -> std::collections::BTreeSet<String> {
+        let state = ctx.state();
+        state
+            .scalar_functions()
+            .keys()
+            .chain(state.aggregate_functions().keys())
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn register_spark_4_2_adds_only_spark_functions() -> Result<()> {
+        let builtin = function_names(&SessionContext::new());
+        let mut ctx = SessionContext::new();
+        register_spark(&mut ctx, SparkVersion::V4_2)?;
+        let added: Vec<_> = function_names(&ctx).difference(&builtin).cloned().collect();
+        assert_eq!(
+            added,
+            [
+                "is_valid_variant",
+                "is_variant_null",
+                "parse_json",
+                "schema_of_variant",
+                "schema_of_variant_agg",
+                "to_json",
+                "to_variant_object",
+                "try_parse_json",
+                "try_variant_get",
+                "variant_get",
+            ]
+        );
+        Ok(())
     }
 
     /// A `PARQUET` table factory the session already has is wrapped, not replaced.
