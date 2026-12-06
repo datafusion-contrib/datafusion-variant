@@ -50,6 +50,7 @@ mod is_valid_variant;
 mod is_variant_null;
 mod parse_json;
 mod schema_of_variant;
+mod shredded_access;
 mod to_json;
 mod variant_conversion;
 mod variant_delete;

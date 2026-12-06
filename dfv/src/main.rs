@@ -159,6 +159,7 @@ async fn main_inner() -> Result<()> {
         maxrows: MaxRows::Limited(40),
         color: false,
         instrumented_registry,
+        target_width: datafusion_cli::print_options::TargetWidth::Auto,
     };
 
     let cli_ctx = cli_context::DisplayContext(&ctx);
