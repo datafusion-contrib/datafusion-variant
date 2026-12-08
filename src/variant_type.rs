@@ -10,9 +10,39 @@ use datafusion::{
 };
 use parquet_variant_compute::{VariantArrayBuilder, VariantType};
 
-/// Resolve SQL `VARIANT` to its Arrow storage field and extension metadata.
-/// Installed by [`crate::register_all`], or selectively with
-/// `SessionStateBuilder::with_type_planner`.
+/// Resolves the SQL `VARIANT` type to its Arrow storage field and
+/// [`VariantType`] extension metadata.
+///
+/// Installed automatically by [`register_all`](crate::register_all) and
+/// [`register_spark`](crate::register_spark), or selectively via
+/// `SessionStateBuilder::with_type_planner`. Pair with
+/// [`register_variant_conversion_functions`](crate::register_variant_conversion_functions)
+/// to also enable `CAST(... AS VARIANT)`.
+///
+/// # Limitations
+///
+/// - Type parameters (such as `VARIANT(10)`) are rejected with a planning error.
+/// - Nested `VARIANT` targets (such as `ARRAY<VARIANT>` or `STRUCT<a VARIANT>`)
+///   are rejected when used as getter or cast targets.
+///
+/// ```
+/// use std::sync::Arc;
+/// use datafusion::execution::SessionStateBuilder;
+/// use datafusion::prelude::SessionContext;
+/// use datafusion_variant::VariantTypePlanner;
+///
+/// # #[tokio::main]
+/// # async fn main() -> datafusion::error::Result<()> {
+/// let state = SessionStateBuilder::new()
+///     .with_default_features()
+///     .with_type_planner(Arc::new(VariantTypePlanner))
+///     .build();
+/// let ctx = SessionContext::new_with_state(state);
+/// ctx.sql("CREATE TABLE events (event VARIANT)").await?;
+/// assert_eq!(ctx.table("events").await?.schema().fields().len(), 1);
+/// # Ok(())
+/// # }
+/// ```
 // TODO: reuse upstream SQL VARIANT mapping once available (section 6):
 // https://github.com/apache/datafusion/issues/26517
 #[derive(Debug, Default)]

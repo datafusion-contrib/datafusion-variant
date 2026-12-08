@@ -16,6 +16,20 @@ use parquet_variant_compute::{VariantArray, VariantType};
 
 use crate::shared::{ensure, try_parse_variant_scalar};
 
+/// Constructs a Variant list from one or more `VARIANT` arguments.
+///
+/// `variant_list_construct(elem1[, elem2, ...])` is a crate-specific extension
+/// registered by [`register_all`](crate::register_all) (not included in
+/// [`register_spark`](crate::register_spark)).
+///
+/// # Limitations
+///
+/// - Requires at least one argument, and every argument must be a `VARIANT`.
+/// - Currently accepts scalar arguments only; array/column arguments return an
+///   execution error.
+/// - Scalar SQL NULL `VARIANT` arguments (`CAST(NULL AS VARIANT)`) are not yet
+///   handled and currently panic; use `parse_json('null')` for a Variant null
+///   element.
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub struct VariantListConstruct {
     signature: Signature,

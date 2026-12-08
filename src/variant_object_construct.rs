@@ -17,6 +17,22 @@ use parquet_variant_compute::{VariantArray, VariantType};
 
 use crate::shared::{ensure, try_parse_string_scalar, try_parse_variant_scalar};
 
+/// Constructs a Variant object from one or more `(key, value)` argument pairs.
+///
+/// `variant_object_construct(key1, value1[, key2, value2, ...])` is a
+/// crate-specific extension registered by [`register_all`](crate::register_all)
+/// (not included in [`register_spark`](crate::register_spark)). Duplicate keys
+/// are accepted and the last value wins.
+///
+/// # Limitations
+///
+/// - Requires at least one `(key, value)` pair (an even, non-zero number of
+///   arguments): non-null string keys paired with `VARIANT` values.
+/// - Currently accepts scalar arguments only; array/column arguments return an
+///   execution error.
+/// - Scalar SQL NULL `VARIANT` values (`CAST(NULL AS VARIANT)`) are not yet
+///   handled and currently panic; use `parse_json('null')` for a Variant null
+///   field value.
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub struct VariantObjectConstruct {
     signature: Signature,

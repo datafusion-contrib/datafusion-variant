@@ -16,6 +16,19 @@ use parquet_variant_compute::{GetOptions, VariantArray, variant_get as compute_v
 use crate::shared::{try_field_as_variant_array, try_parse_string_scalar};
 use crate::variant_path::parse_variant_path;
 
+/// Returns the keys of a Variant object as a `LIST<Utf8>`.
+///
+/// `variant_object_keys(value[, path])` is a crate-specific extension registered
+/// by [`register_all`](crate::register_all) (not included in
+/// [`register_spark`](crate::register_spark)).
+///
+/// # Behavior and limitations
+///
+/// - `value` must carry the `VARIANT` extension type; typed `VARIANT` SQL NULL
+///   inputs return SQL NULL, whereas an untyped `NULL` literal raises an error.
+/// - Returns SQL NULL for missing paths or Variant values that are not objects.
+/// - When `path` is provided, it must be a non-null scalar `$`-rooted Variant
+///   path string (including `'$'`); a SQL NULL or column `path` raises an error.
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub struct VariantObjectKeys {
     signature: Signature,

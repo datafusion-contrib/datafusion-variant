@@ -36,8 +36,50 @@ use crate::{
     variant_type::variant_field,
 };
 
-/// Register `variant_explode` and `variant_explode_outer` table functions,
-/// including their correlated `LATERAL` planning rule.
+/// Registers the `variant_explode` and `variant_explode_outer` table functions
+/// along with their correlated `LATERAL` planning rule on `ctx`.
+///
+/// Both table functions expand a Variant array or object into rows of
+/// `(pos INT, key VARCHAR, value VARIANT)`:
+/// - For arrays, `pos` is the 0-based index, `key` is SQL NULL, and `value` is
+///   each element.
+/// - For objects, `pos` is the 0-based entry index, `key` is the field name,
+///   and `value` is the field value.
+/// - For SQL NULL, empty containers, or scalar Variants, `variant_explode`
+///   produces zero rows while `variant_explode_outer` produces one row of
+///   `(NULL, NULL, NULL)`.
+///
+/// # Limitations
+///
+/// - Correlated queries support `CROSS JOIN LATERAL` and `INNER JOIN LATERAL`,
+///   not `LEFT JOIN LATERAL`; use `variant_explode_outer` to preserve input
+///   rows with empty or null Variant values.
+/// - Inputs are fully validated before traversal, so malformed Variant bytes
+///   raise an error even when a field would not be read.
+///
+/// ```
+/// use arrow::array::AsArray;
+/// use arrow::datatypes::Int32Type;
+/// use datafusion::logical_expr::ScalarUDF;
+/// use datafusion::prelude::SessionContext;
+/// use datafusion_variant::{ParseJsonUdf, register_variant_explode_functions};
+///
+/// # #[tokio::main]
+/// # async fn main() -> datafusion::error::Result<()> {
+/// let mut ctx = SessionContext::new();
+/// ctx.register_udf(ScalarUDF::new_from_impl(ParseJsonUdf::default()));
+/// register_variant_explode_functions(&mut ctx)?;
+///
+/// let batches = ctx
+///     .sql(r#"SELECT pos, key FROM variant_explode(parse_json('{"a":1}'))"#)
+///     .await?
+///     .collect()
+///     .await?;
+/// assert_eq!(batches[0].column(0).as_primitive::<Int32Type>().value(0), 0);
+/// assert_eq!(batches[0].column(1).as_string::<i32>().value(0), "a");
+/// # Ok(())
+/// # }
+/// ```
 pub fn register_variant_explode_functions(ctx: &mut SessionContext) -> Result<()> {
     ctx.register_relation_planner(Arc::new(VariantExplodePlanner))?;
     ctx.add_analyzer_rule(Arc::new(VariantExplodePlanner));
