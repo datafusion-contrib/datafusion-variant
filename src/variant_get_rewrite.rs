@@ -14,8 +14,13 @@ use datafusion::{
 use crate::variant_type::{is_variant, validate_getter_target};
 use crate::{TryVariantGetUdf, VariantGetUdf};
 
-/// Register both generic getters with the session's configuration, plus the
-/// rewrite for CAST / TRY_CAST from Variant (including `:` field access).
+/// Registers `variant_get`, `try_variant_get`, and [`VariantGetRewrite`] on `ctx`.
+///
+/// Captures `ctx`'s current [`ConfigOptions`] so SQL type hints (such as
+/// `'BIGINT'` or `'DECIMAL(12,2)'`) follow session type-resolution settings.
+/// Register [`VariantExprPlanner`](crate::VariantExprPlanner) as well to enable
+/// `:` field access syntax, or call [`register_all`](crate::register_all) /
+/// [`register_spark`](crate::register_spark) to install the full Variant setup.
 pub fn register_variant_get_functions(ctx: &mut SessionContext) -> Result<()> {
     let config = ctx.copied_config();
     ctx.register_udf(Arc::new(ScalarUDF::new_from_impl(
@@ -27,8 +32,17 @@ pub fn register_variant_get_functions(ctx: &mut SessionContext) -> Result<()> {
     ctx.register_function_rewrite(Arc::new(VariantGetRewrite))
 }
 
-/// Lower casts from Variant to the extraction/conversion kernel, combining
-/// untyped getter extraction while retaining explicit intermediate conversions.
+/// Rewrites `CAST` and `TRY_CAST` from `VARIANT` into typed [`VariantGetUdf`]
+/// or [`TryVariantGetUdf`] calls.
+///
+/// - `CAST(variant_get(v, path) AS T)` and `v:field::T` are combined into a
+///   single typed extraction (`TRY_CAST` lowers to [`TryVariantGetUdf`],
+///   returning SQL NULL on conversion failure).
+/// - Root casts `CAST(v AS T)` (for non-`VARIANT` `T`) extract at path `"$"`.
+/// - Already-typed getters retain their intermediate conversion, and identity
+///   casts `CAST(v AS VARIANT)` are left untouched.
+/// - Nested `VARIANT` targets (such as `ARRAY<VARIANT>` or `STRUCT<a VARIANT>`)
+///   raise a planning error.
 #[derive(Debug)]
 pub struct VariantGetRewrite;
 

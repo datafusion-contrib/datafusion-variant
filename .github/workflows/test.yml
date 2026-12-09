@@ -62,6 +62,11 @@ jobs:
           cargo nextest run
           cargo test --doc
 
+      - name: Check Rustdoc builds without warnings
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --no-deps --workspace
+
   msrv:
     name: Check minimum supported Rust version
     runs-on: ubuntu-latest

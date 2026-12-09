@@ -26,7 +26,8 @@ use crate::shared::try_field_as_variant_array;
 /// object-key ordering/uniqueness, container offsets, nesting, and date/time ranges.
 /// Arrow also accepts time/nanosecond primitive types not recognized by the pinned
 /// Spark revision. Invalid storage schemas and unsupported reconstruction remain errors.
-/// Malformed shredded metadata can still panic in Arrow (see the TODO below).
+/// Malformed shredded metadata can still panic in Arrow; see
+/// [arrow-rs#11069](https://github.com/apache/arrow-rs/issues/11069).
 #[user_doc(
     doc_section(label = "Variant Functions"),
     description = "Validates a Variant value using Arrow validation. Returns false for malformed bytes. SQL

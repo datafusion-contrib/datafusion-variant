@@ -17,10 +17,53 @@ use datafusion::{
 use crate::VariantGetUdf;
 use crate::variant_path::colon_path;
 
-/// Custom [`ExprPlanner`] used to handle variant-specific syntax such as colon operator.
+/// Custom [`ExprPlanner`] that rewrites Spark-style `:` field access into
+/// untyped [`VariantGetUdf`] calls.
 ///
-/// Currently implements:
-/// - Colon operator: short-hand syntax for `variant_get`.
+/// For example, `event:service` is planned as `variant_get(event, '$.service')`.
+/// Pair with [`register_variant_get_functions`](crate::register_variant_get_functions)
+/// (or [`register_all`](crate::register_all) / [`register_spark`](crate::register_spark))
+/// so trailing casts such as `event:status::BIGINT` are lowered into typed
+/// getters by [`VariantGetRewrite`](crate::VariantGetRewrite).
+///
+/// # Limitations
+///
+/// - Backtick-quoted identifiers after `:` (such as ``v:`a b` ``) are not
+///   supported and return SQL NULL; use bracket quoting (`v:['a b']`) or
+///   `variant_get(v, '$["a b"]')` instead.
+/// - Arithmetic with a right-hand `:` expression requires parentheses, e.g.
+///   `v:a::BIGINT + (v:b::BIGINT)`. See the [Spark compatibility guide] for
+///   details.
+///
+/// ```
+/// use std::sync::Arc;
+/// use arrow::array::AsArray;
+/// use arrow::datatypes::Int64Type;
+/// use datafusion::execution::FunctionRegistry;
+/// use datafusion::logical_expr::ScalarUDF;
+/// use datafusion::prelude::SessionContext;
+/// use datafusion_variant::{
+///     ParseJsonUdf, VariantExprPlanner, register_variant_get_functions,
+/// };
+///
+/// # #[tokio::main]
+/// # async fn main() -> datafusion::error::Result<()> {
+/// let mut ctx = SessionContext::new();
+/// ctx.register_udf(ScalarUDF::new_from_impl(ParseJsonUdf::default()));
+/// register_variant_get_functions(&mut ctx)?;
+/// ctx.register_expr_planner(Arc::new(VariantExprPlanner))?;
+///
+/// let batches = ctx
+///     .sql(r#"SELECT parse_json('{"status":200}'):status::BIGINT"#)
+///     .await?
+///     .collect()
+///     .await?;
+/// assert_eq!(batches[0].column(0).as_primitive::<Int64Type>().value(0), 200);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// [Spark compatibility guide]: https://datafusion-contrib.github.io/datafusion-variant/spark-compatibility.html#field-access-and-casts
 #[derive(Debug)]
 pub struct VariantExprPlanner;
 

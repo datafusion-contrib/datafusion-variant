@@ -35,6 +35,8 @@
 //! [user guide]: https://datafusion-contrib.github.io/datafusion-variant/
 
 #![warn(clippy::all)]
+#![warn(missing_docs)]
+#![warn(rustdoc::all)]
 
 #[cfg(doctest)]
 #[doc = include_str!("../docs/getting-started.md")]
@@ -128,7 +130,7 @@ pub fn register_all(ctx: &mut SessionContext) -> Result<()> {
 /// A release is added once all of its Variant functions are implemented. See
 /// [later Spark releases] for what each adds.
 ///
-/// [later Spark releases]: https://datafusion-contrib.github.io/datafusion-variant/spark-compatibility.html#later-spark-releases
+/// [later Spark releases]: https://datafusion-contrib.github.io/datafusion-variant/spark-compatibility.html#beyond-spark-4-2
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SparkVersion {

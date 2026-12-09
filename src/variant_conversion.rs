@@ -20,8 +20,44 @@ use parquet_variant_compute::cast_to_variant_with_options;
 
 use crate::variant_type::{is_variant, variant_field};
 
-/// Register `to_variant_object` and rewriting for `CAST` / `TRY_CAST` to VARIANT.
-/// Install [`crate::VariantTypePlanner`] on the session for SQL VARIANT syntax.
+/// Registers [`ToVariantObjectUdf`] (`to_variant_object`) and the `CAST` /
+/// `TRY_CAST` to `VARIANT` expression rewrite on `ctx`.
+///
+/// Scalar SQL values convert via `CAST(expr AS VARIANT)`, while arrays,
+/// structs, and string-keyed maps convert via `to_variant_object(expr)`
+/// (matching Spark, `CAST(struct_or_map AS VARIANT)` raises an error).
+///
+/// Also install [`VariantTypePlanner`](crate::VariantTypePlanner) on the session
+/// (or call [`register_all`](crate::register_all) /
+/// [`register_spark`](crate::register_spark)) so SQL `VARIANT` type syntax
+/// resolves.
+///
+/// ```
+/// use std::sync::Arc;
+/// use datafusion::execution::SessionStateBuilder;
+/// use datafusion::prelude::SessionContext;
+/// use datafusion_variant::{
+///     VariantTypePlanner, register_variant_conversion_functions,
+/// };
+///
+/// # #[tokio::main]
+/// # async fn main() -> datafusion::error::Result<()> {
+/// let state = SessionStateBuilder::new()
+///     .with_default_features()
+///     .with_type_planner(Arc::new(VariantTypePlanner))
+///     .build();
+/// let mut ctx = SessionContext::new_with_state(state);
+/// register_variant_conversion_functions(&mut ctx)?;
+///
+/// let batches = ctx
+///     .sql("SELECT CAST(42 AS VARIANT), to_variant_object(named_struct('a', 1))")
+///     .await?
+///     .collect()
+///     .await?;
+/// assert_eq!(batches[0].num_rows(), 1);
+/// # Ok(())
+/// # }
+/// ```
 pub fn register_variant_conversion_functions(ctx: &mut SessionContext) -> Result<()> {
     ctx.register_udf(Arc::new(ScalarUDF::new_from_impl(
         ToVariantObjectUdf::default(),

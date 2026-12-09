@@ -17,6 +17,24 @@ use parquet_variant_compute::{VariantArray, VariantType};
 
 use crate::shared::{ensure, try_parse_variant_scalar};
 
+/// Appends a `VARIANT` element to a Variant list.
+///
+/// `variant_list_insert(list, elem)` is a crate-specific extension registered by
+/// [`register_all`](crate::register_all) (not included in
+/// [`register_spark`](crate::register_spark)).
+///
+/// # Behavior and limitations
+///
+/// - Both arguments must be `VARIANT` values; non-list `list` values raise an
+///   error.
+/// - Supports `(scalar, scalar)`, `(array, scalar)`, and `(array, array)`
+///   inputs; `(scalar, array)` returns an execution error.
+/// - For `(array, array)` inputs: `(NULL, NULL)` returns SQL NULL,
+///   `(list, NULL)` leaves `list` unchanged, and `(NULL, elem)` produces a
+///   single-element list `[elem]`.
+/// - Scalar SQL NULL `VARIANT` arguments (`CAST(NULL AS VARIANT)` for `list` or
+///   `elem`) are not yet handled and currently panic; use `parse_json('null')`
+///   for a Variant null element.
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub struct VariantListInsert {
     signature: Signature,

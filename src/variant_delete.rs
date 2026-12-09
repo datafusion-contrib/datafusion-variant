@@ -25,6 +25,17 @@ use crate::shared::{
 };
 use crate::variant_type::variant_field;
 
+/// Deletes object fields or array elements at one or more `$`-rooted JSONPaths.
+///
+/// `variant_delete(v, path1[, path2, ...])` applies paths left to right. Missing
+/// targets and type mismatches leave the value unchanged. SQL NULL input returns
+/// SQL NULL, and SQL NULL paths are skipped. Selecting the root (`$`) alone raises
+/// an error.
+///
+/// Registered by [`register_all`](crate::register_all). Spark introduced
+/// `variant_delete` in 4.3, so it is not included in
+/// [`register_spark`](crate::register_spark) for
+/// [`SparkVersion::V4_2`](crate::SparkVersion::V4_2).
 #[user_doc(
     doc_section(label = "Variant Functions"),
     description = "Deletes object fields or array elements at one or more JSONPaths, applied left to right. Missing targets and type mismatches leave the value unchanged. SQL NULL input returns SQL NULL; NULL paths are skipped. Paths must start with `$` and cannot select the root alone.",

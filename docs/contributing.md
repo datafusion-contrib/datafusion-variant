@@ -11,6 +11,7 @@ Run the development checks from the repository root:
 cargo test
 cargo fmt --all -- --check
 cargo clippy -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 ```
 
 `cargo test` also checks the Rust example in [Getting started](getting-started.md)

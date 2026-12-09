@@ -17,6 +17,22 @@ use parquet_variant_compute::{VariantArray, VariantType};
 
 use crate::shared::{ensure, try_parse_string_scalar, try_parse_variant_scalar};
 
+/// Inserts or updates a field in a Variant object.
+///
+/// `variant_object_insert(object, key, value)` is a crate-specific extension
+/// registered by [`register_all`](crate::register_all) (not included in
+/// [`register_spark`](crate::register_spark)).
+///
+/// # Behavior and limitations
+///
+/// - `object` may be a scalar or array `VARIANT` column; SQL NULL rows in an
+///   array `object` column remain SQL NULL, and non-object Variant values raise
+///   an error.
+/// - `key` must be a non-null scalar string, and `value` must be a scalar
+///   `VARIANT`.
+/// - Scalar SQL NULL `VARIANT` arguments (`CAST(NULL AS VARIANT)` for `object`
+///   or `value`) are not yet handled and currently panic; use
+///   `parse_json('null')` for a Variant null field value.
 #[derive(Debug, Hash, PartialEq, Eq)]
 pub struct VariantObjectInsert {
     signature: Signature,

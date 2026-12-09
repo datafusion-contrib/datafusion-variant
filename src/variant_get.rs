@@ -371,7 +371,8 @@ fn getter_placement(args: &[ExpressionPlacement]) -> ExpressionPlacement {
 /// Extracts a Variant value, returning an error for failed result-type conversions.
 ///
 /// `variant_get(value, path[, type])` accepts a SQL type string literal, such as
-/// `BIGINT` or `DECIMAL(12,2)`. Use [`crate::register_variant_get_functions`] to
+/// `BIGINT` or `DECIMAL(12,2)`. Use
+/// [`register_variant_get_functions`](crate::register_variant_get_functions) to
 /// register with session settings and enable explicit casts of getters.
 #[user_doc(
     doc_section(label = "Variant Functions"),
