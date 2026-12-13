@@ -1,6 +1,4 @@
--- End-to-end NDJSON -> unshredded Parquet Variant ingest (file 1, 1M rows).
--- Includes gzip decompression, `try_parse_json`, and Parquet encoding.
--- Edit `load_bsky(1)` (e.g. `load_bsky(1, 10)`) to scale across multiple files.
+-- Load Bluesky file 1 (1M rows) from NDJSON into unshredded Parquet Variant.
 COPY (
   SELECT try_parse_json(json_data) AS data
   FROM load_bsky(1)

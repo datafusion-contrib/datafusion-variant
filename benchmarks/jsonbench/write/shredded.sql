@@ -1,9 +1,4 @@
--- Write an existing Variant table (`bluesky`) as shredded Parquet Variant
--- using the five JSONBench query fields (matching `load.sh shredded`).
--- Pair with:
---   - `unshredded/create.sql` to measure Variant -> shredded Parquet writing
---   - `shredded/create.sql` to measure re-shredding an already-shredded table
---     (exercises the `unshred_variant` -> `shred_variant` path; arrow-rs#8153)
+-- Write `bluesky` with the five shredded JSONBench fields.
 COPY bluesky TO 'data/jsonbench/write_bench/shredded.parquet' STORED AS PARQUET
 OPTIONS (
   'compression' 'snappy',
