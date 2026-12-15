@@ -1,0 +1,257 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+# Adapted from Spark 4.3.0 VariantExpressionSuite "variant_array_append", VariantSuite
+# "variant_array_append" and "try_variant_array_append" with literal/dynamic
+# arguments, and the functions' examples:
+# https://github.com/apache/spark/blob/98bc0212c94705434471627068f41e374ccab143/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/variant/VariantExpressionSuite.scala
+# https://github.com/apache/spark/blob/98bc0212c94705434471627068f41e374ccab143/sql/core/src/test/scala/org/apache/spark/sql/VariantSuite.scala
+# Spark's 2.5 literal is DECIMAL(2,1); here it is DOUBLE, with the same JSON.
+# Not ported: the 16 MiB VARIANT_SIZE_LIMIT case, since Arrow has no such limit.
+# Spark checks these cases in both modes.
+statement ok
+CREATE TABLE append_cases AS
+SELECT * FROM (VALUES
+  (1, '[1, 2, 3]', '$', CAST(4 AS VARIANT)),
+  (2, '[]', '$', CAST('a' AS VARIANT)),
+  (3, '{"a": [1, 2]}', '$.a', CAST(3 AS VARIANT)),
+  (4, '{"a": [1], "b": 2}', '$.a', CAST(9 AS VARIANT)),
+  (5, '{"a": [[0], [1, 2]]}', '$.a[1]', CAST(9 AS VARIANT)),
+  (6, '[1]', '$', CAST(true AS VARIANT)),
+  (7, '[1]', '$', CAST(2.5 AS VARIANT)),
+  (8, '[1]', '$', CAST([2, 3] AS VARIANT)),
+  (9, '[1, 2]', '$', parse_json('null')),
+  (10, '[]', '$', CAST('{"x":1}' AS VARIANT)),
+  (11, '[]', '$', parse_json('{"x":1}')),
+  (12, '{"你好": [1]}', '$[''你好'']', CAST(2 AS VARIANT)),
+  (13, '[]', '$', CAST('café' AS VARIANT)),
+  (14, '{"a": [1]}', '$.missing', CAST(2 AS VARIANT)),
+  (15, '[[1]]', '$[5]', CAST(2 AS VARIANT)),
+  (16, '[1]', '$', parse_json('[2, 3]')),
+  (17, '{"a": 1}', '$.missing', CAST(2 AS VARIANT))
+) t(id, v, p, x);
+
+query I??
+SELECT id, variant_array_append(parse_json(v), p, x), try_variant_array_append(parse_json(v), p, x)
+FROM append_cases ORDER BY id;
+----
+1 [1,2,3,4] [1,2,3,4]
+2 ["a"] ["a"]
+3 {"a":[1,2,3]} {"a":[1,2,3]}
+4 {"a":[1,9],"b":2} {"a":[1,9],"b":2}
+5 {"a":[[0],[1,2,9]]} {"a":[[0],[1,2,9]]}
+6 [1,true] [1,true]
+7 [1,2.5] [1,2.5]
+8 [1,[2,3]] [1,[2,3]]
+9 [1,2,null] [1,2,null]
+10 ["{\"x\":1}"] ["{\"x\":1}"]
+11 [{"x":1}] [{"x":1}]
+12 {"你好":[1,2]} {"你好":[1,2]}
+13 ["café"] ["café"]
+14 {"a":[1]} {"a":[1]}
+15 [[1]] [[1]]
+16 [1,[2,3]] [1,[2,3]]
+17 {"a":1} {"a":1}
+
+# Non-Variant values are cast to Variant, as Spark's AnyDataType argument is.
+query ???
+SELECT variant_array_append(parse_json('[1]'), '$', true),
+       variant_array_append(parse_json('[1]'), '$', [2, 3]),
+       variant_array_append(parse_json('[]'), '$', '{"x":1}');
+----
+[1,true] [1,[2,3]] ["{\"x\":1}"]
+
+# SQL NULL in any argument returns NULL.
+query ????
+SELECT variant_array_append(NULL, '$', 1) AS null_input,
+       variant_array_append(parse_json('[1]'), NULL, 1) AS null_path,
+       variant_array_append(parse_json('[1]'), '$', CAST(NULL AS VARIANT)) AS null_variant,
+       variant_array_append(parse_json('[1]'), '$', NULL) AS null_value;
+----
+NULL NULL NULL NULL
+
+# Dynamic paths and values.
+query I?
+SELECT id, variant_array_append(parse_json(v), p, x)
+FROM (VALUES
+  (1, '{"a": [1, 2]}', '$.a', 3),
+  (2, '[1, 2]', '$', 9),
+  (3, NULL, '$', 2)
+) t(id, v, p, x)
+ORDER BY id;
+----
+1 {"a":[1,2,3]}
+2 [1,2,9]
+3 NULL
+
+query I?
+SELECT id, variant_array_append(parse_json(v), '$', x)
+FROM (VALUES (1, '[1, 2]', 3), (2, NULL, 3)) t(id, v, x)
+ORDER BY id;
+----
+1 [1,2,3]
+2 NULL
+
+# A target that is not an array, or a segment that does not match the
+# container it reaches, is VARIANT_PATH_TYPE_MISMATCH in Spark.
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('{"a": 1}'), '$.a', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('{"a": 1}'), '$', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('{"a": 1}'), '$.a.b', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('{"a": 1}'), '$[0]', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('[1, 2]'), '$.a', 2);
+
+# try_variant_array_append returns NULL for the same mismatches.
+query ?????
+SELECT try_variant_array_append(parse_json('{"a": 1}'), '$.a', 2) AS scalar_target,
+       try_variant_array_append(parse_json('{"a": 1}'), '$', 2) AS object_root,
+       try_variant_array_append(parse_json('{"a": 1}'), '$.a.b', 2) AS into_scalar,
+       try_variant_array_append(parse_json('{"a": 1}'), '$[0]', 2) AS index_on_object,
+       try_variant_array_append(parse_json('[1, 2]'), '$.a', 2) AS key_on_array;
+----
+NULL NULL NULL NULL NULL
+
+query I?
+SELECT id, try_variant_array_append(parse_json(v), p, x)
+FROM (VALUES
+  (1, '{"a": [1, 2]}', '$.a', 3),
+  (2, '{"a": 1}', '$.a', 9),
+  (3, NULL, '$', 2)
+) t(id, v, p, x)
+ORDER BY id;
+----
+1 {"a":[1,2,3]}
+2 NULL
+3 NULL
+
+# Invalid paths and planning errors are raised in both modes.
+statement error invalid path
+SELECT try_variant_array_append(parse_json('[]'), 'bad', 1);
+
+statement error invalid path
+SELECT try_variant_array_append(v, 'abc', 1) FROM (VALUES (CAST(NULL AS VARIANT))) t(v);
+
+statement error does not accept structs or maps
+SELECT try_variant_array_append(parse_json('[]'), '$', named_struct('x', 1));
+
+# Structs and maps are rejected at planning.
+statement error does not accept structs or maps
+SELECT variant_array_append(parse_json('[]'), '$', named_struct('x', 1));
+
+statement error does not accept structs or maps
+SELECT variant_array_append(parse_json('[]'), '$', map(['x'], [1]));
+
+# Malformed paths are rejected, including for NULL input when the path is a literal.
+statement error invalid path
+SELECT variant_array_append(parse_json('[]'), 'abc', 1);
+
+statement error invalid path
+SELECT variant_array_append(v, 'abc', 1) FROM (VALUES (CAST(NULL AS VARIANT))) t(v);
+
+statement error invalid path
+SELECT variant_array_append(parse_json('[]'), '', 1);
+
+# Local integration, derived from Spark's VariantBuilder.appendWithArrayAppendImpl
+# and nullSafeEval at v4.3.0: Variant null is a scalar, so it is not an array and
+# cannot be descended into. A dynamic path is parsed only for non-NULL rows.
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('null'), '$', 1);
+
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('{"a": null}'), '$.a', 1);
+
+statement error is incompatible with the Variant value
+SELECT variant_array_append(parse_json('{"a": null}'), '$.a[0]', 1);
+
+query ??
+SELECT try_variant_array_append(parse_json('null'), '$', 1) AS variant_null,
+       try_variant_array_append(parse_json('{"a": null}'), '$.a[0]', 1) AS into_null;
+----
+NULL NULL
+
+query I?
+SELECT id, variant_array_append(parse_json(v), p, 1)
+FROM (VALUES (1, NULL, 'invalid'), (2, '[]', NULL), (3, '[]', '$')) t(id, v, p)
+ORDER BY id;
+----
+1 NULL
+2 NULL
+3 [1]
+
+# Local integration: planning type checks.
+statement error
+SELECT variant_array_append(parse_json('[]'), '$');
+
+statement error extension type
+SELECT variant_array_append('[]', '$', 1);
+
+statement error path must be a string
+SELECT variant_array_append(parse_json('[]'), 1, 1);
+
+statement error Cannot convert.*Interval
+SELECT variant_array_append(parse_json('[]'), '$', INTERVAL '1 month');
+
+# Spark accepts arrays of VARIANT. Here make_array drops the element's Variant
+# extension (https://github.com/apache/datafusion/issues/21982), and the Arrow
+# cast kernel lacks nested Variant support (https://github.com/apache/arrow-rs/issues/11942).
+statement error does not accept structs or maps
+SELECT variant_array_append(parse_json('[]'), '$', [parse_json('1')]);
+
+# The appended value can bring keys that the input metadata lacks.
+query ?
+SELECT variant_array_append(parse_json('{"a": [{"b": 1}], "c": 2}'), '$.a', parse_json('{"new": {"b": 3}}'));
+----
+{"a":[{"b":1},{"new":{"b":3}}],"c":2}
+
+query ?T
+SELECT variant_array_append(parse_json('[]'), '$', CAST(1.23 AS DECIMAL(10,2))),
+       schema_of_variant(variant_array_append(parse_json('[]'), '$', CAST(1.23 AS DECIMAL(10,2))));
+----
+[1.23] ARRAY<DECIMAL(3,2)>
+
+# Storage fixtures: both binary widths, shredded lists and the output field.
+query ??
+SELECT variant_array_append(b, '$.missing', 1), variant_array_append(l, '$.missing', 1)
+FROM binary_variant_inputs;
+----
+{"x":7} {"x":7}
+NULL NULL
+
+query T
+SELECT arrow_metadata(variant_array_append(b, '$.missing', 1), 'ARROW:extension:name')
+FROM binary_variant_inputs LIMIT 1;
+----
+arrow.parquet.variant
+
+query I??
+SELECT id, variant_array_append(v, '$', 0), variant_array_append(original, '$', 0)
+FROM shredded_null_lists WHERE NOT coalesce(is_variant_null(original), false)
+ORDER BY id;
+----
+1 NULL NULL
+3 [0] [0]
+4 [null,0] [null,0]
+5 [1,0] [1,0]
+6 [1,null,0] [1,null,0]
+7 [null,2,0] [null,2,0]
+
+# Local validation policy: Arrow validates the whole input before traversal.
+statement error
+SELECT variant_array_append(raw, '$[5]', 1) FROM variant_validation_inputs WHERE id = 2;
+
+statement error
+SELECT try_variant_array_append(raw, '$[5]', 1) FROM variant_validation_inputs WHERE id = 2;
+
+query ?
+SELECT variant_array_append(null_typed, '$', 1) FROM variant_validation_inputs WHERE id = 7;
+----
+NULL

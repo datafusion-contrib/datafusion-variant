@@ -4,8 +4,7 @@
 
 use std::sync::Arc;
 
-use arrow::array::{Array, ArrayRef, BinaryViewArray, StructArray, cast::AsArray, new_null_array};
-use arrow::compute::cast;
+use arrow::array::{Array, ArrayRef, BinaryViewArray, StructArray, new_null_array};
 use arrow_schema::{DataType, Field};
 use datafusion::common::{exec_datafusion_err, exec_err};
 use datafusion::error::Result;
@@ -15,13 +14,13 @@ use datafusion::logical_expr::{
 use datafusion::scalar::ScalarValue;
 use datafusion_doc::Documentation;
 use datafusion_macros::user_doc;
-use parquet_variant::{
-    ObjectFieldBuilder, Variant, VariantBuilderExt, VariantPath, VariantPathElement,
-};
-use parquet_variant_compute::{VariantArray, VariantValueArrayBuilder, unshred_variant};
+use parquet_variant::{Variant, VariantPath};
+use parquet_variant_compute::VariantValueArrayBuilder;
 
+use crate::path_edit::{EditOutcome, PathEdit, edit_at_path};
 use crate::shared::{
-    try_field_as_variant_array, try_parse_string_columnar, try_parse_string_scalar,
+    ValidatedVariants, try_field_as_variant_array, try_parse_string_columnar,
+    try_parse_string_scalar,
 };
 use crate::variant_type::variant_field;
 
@@ -128,40 +127,13 @@ impl ScalarUDFImpl for VariantDeleteUdf {
             new_null_array(args.return_field.data_type(), rows)
         } else {
             let mut output = VariantValueArrayBuilder::new(rows);
-            let input = VariantArray::try_new(arrays[0].as_ref())?;
-            let unshredded;
-            let input = if input
-                .typed_value_column()
-                .is_some_and(|v| v.data_type() != &DataType::Null)
-            {
-                // TODO: adopt Arrow's missing-metadata-key panic fix:
-                // https://github.com/apache/arrow-rs/issues/11069
-                unshredded = unshred_variant(&input)?;
-                &unshredded
-            } else {
-                &input
-            };
-            let metadata = cast(input.metadata_column(), &DataType::BinaryView)?;
-            let metadata_values = metadata.as_binary_view();
-            let values = cast(input.value_column(), &DataType::BinaryView)?;
-            let values = values.as_binary_view();
-            for row in 0..input.len() {
+            let input = ValidatedVariants::try_new(arrays[0].as_ref())?;
+            for row in 0..rows {
                 if input.is_null(row) {
                     output.append_value(Variant::Null);
                     continue;
                 }
-                if metadata_values.is_null(row) {
-                    return exec_err!("variant_delete: missing Variant metadata");
-                }
-                // Full validation prevents panics in Arrow's infallible iterators.
-                // Spark can skip decoding the removed subtree. TODO: use shallow
-                // fallible views when available: https://github.com/apache/arrow-rs/pull/11511
-                let bytes = if values.is_null(row) {
-                    &[0]
-                } else {
-                    values.value(row)
-                };
-                let original = Variant::try_new(metadata_values.value(row), bytes)?;
+                let original = input.value(row)?;
                 let mut current: Option<BinaryViewArray> = None;
                 for (index, path) in paths.iter().enumerate() {
                     let dynamic;
@@ -178,25 +150,33 @@ impl ScalarUDFImpl for VariantDeleteUdf {
                         }
                         None => original.clone(),
                     };
-                    // Arrow handles missing fields, bounds and type mismatches.
-                    // Existing Variant nulls are Some(Null), so remain deletable.
-                    let path = path.filter(|path| value.get_path(path).is_some());
-                    // Only intermediate deletions need a temporary value. Write
-                    // the final result straight into Arrow's array builder.
+                    // Missing targets and type mismatches leave the value unchanged.
                     if index + 1 == paths.len() {
-                        if let Some(path) = path {
-                            append_deleted(
-                                &mut output.builder_ext(original.metadata()),
-                                value,
-                                path,
-                            )?;
-                        } else {
+                        // Write the final result straight into Arrow's array builder.
+                        let edited = match path {
+                            Some(path) => matches!(
+                                edit_at_path(
+                                    &mut output.builder_ext(original.metadata()),
+                                    value.clone(),
+                                    path,
+                                    &PathEdit::Delete,
+                                )?,
+                                EditOutcome::Edited
+                            ),
+                            None => false,
+                        };
+                        if !edited {
                             output.append_value(value);
                         }
                     } else if let Some(path) = path {
                         let mut builder = VariantValueArrayBuilder::new(1);
-                        append_deleted(&mut builder.builder_ext(original.metadata()), value, path)?;
-                        current = Some(builder.build()?);
+                        let mut scratch = builder.builder_ext(original.metadata());
+                        if matches!(
+                            edit_at_path(&mut scratch, value, path, &PathEdit::Delete)?,
+                            EditOutcome::Edited
+                        ) {
+                            current = Some(builder.build()?);
+                        }
                     }
                 }
             }
@@ -205,7 +185,10 @@ impl ScalarUDFImpl for VariantDeleteUdf {
             };
             Arc::new(StructArray::try_new(
                 storage.clone(),
-                vec![metadata, Arc::new(output.build()?)],
+                vec![
+                    Arc::new(input.metadata().clone()),
+                    Arc::new(output.build()?),
+                ],
                 input.nulls().cloned(),
             )?)
         };
@@ -226,45 +209,6 @@ impl ScalarUDFImpl for VariantDeleteUdf {
 enum DeletePath<'a> {
     Constant(Option<VariantPath<'a>>),
     Column(Vec<Option<&'a str>>),
-}
-
-// Spark VariantBuilder.appendWithDeletionImpl at 046f574fce3f:
-// https://github.com/apache/spark/blob/046f574fce3ffd93925f7bcdd459221fa11a730d/common/variant/src/main/java/org/apache/spark/types/variant/VariantBuilder.java
-// Deletion adds no keys, so every builder uses the original metadata dictionary.
-// Unused field names can remain in that dictionary after deletion.
-// Arrow's byte-copy APIs preserve untouched siblings without re-encoding them
-// while the containing objects and lists are rebuilt.
-fn append_deleted(
-    builder: &mut impl VariantBuilderExt,
-    value: Variant<'_, '_>,
-    path: &[VariantPathElement<'_>],
-) -> Result<()> {
-    match (value, path.split_first()) {
-        (Variant::Object(object), Some((VariantPathElement::Field { name }, rest))) => {
-            let mut output = builder.try_new_object()?;
-            for (key, value) in object.iter() {
-                if key != name.as_ref() {
-                    output.insert_bytes(key, value);
-                } else if !rest.is_empty() {
-                    append_deleted(&mut ObjectFieldBuilder::new(key, &mut output), value, rest)?;
-                }
-            }
-            output.finish();
-        }
-        (Variant::List(list), Some((VariantPathElement::Index { index }, rest))) => {
-            let mut output = builder.try_new_list()?;
-            for (i, value) in list.iter().enumerate() {
-                if i != *index {
-                    output.append_value_bytes(value);
-                } else if !rest.is_empty() {
-                    append_deleted(&mut output, value, rest)?;
-                }
-            }
-            output.finish();
-        }
-        (value, _) => builder.append_value(value),
-    }
-    Ok(())
 }
 
 fn parse_path(path: &str) -> Result<VariantPath<'_>> {

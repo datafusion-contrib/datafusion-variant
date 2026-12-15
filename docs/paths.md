@@ -1,7 +1,8 @@
 # Variant paths
 
-`variant_get`, `try_variant_get`, `variant_delete`, and the `:` operator use a
-path to select a value inside a Variant. Paths follow the Spark 4.2 syntax,
+`variant_get`, `try_variant_get`, `variant_delete`, `variant_array_append`,
+`try_variant_array_append`, and the `:` operator use a path to select a value
+inside a Variant. Paths follow the Spark 4.2 syntax,
 which is based on [JSONPath](https://www.rfc-editor.org/rfc/rfc9535.html).
 
 <!-- TODO: link the `VariantPath` docs on docs.rs when https://github.com/apache/arrow-rs/pull/12247 is released -->
@@ -126,7 +127,7 @@ SELECT variant_delete(request, '$') FROM requests;
 An invalid path raises an error, even in `try_variant_get`. This includes a path
 that does not start with `$`, such as `user.id` or an empty string.
 `variant_delete` also rejects `$` alone, because it deletes a field or an array
-element.
+element. `variant_array_append` accepts `$`, which targets the root array.
 
 ## The `:` operator
 

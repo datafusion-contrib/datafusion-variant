@@ -49,8 +49,10 @@ mod expr_planner;
 mod is_valid_variant;
 mod is_variant_null;
 mod parse_json;
+mod path_edit;
 mod schema_of_variant;
 mod to_json;
+mod variant_array_append;
 mod variant_conversion;
 mod variant_delete;
 mod variant_display;
@@ -58,7 +60,6 @@ mod variant_explode;
 mod variant_get;
 mod variant_get_rewrite;
 mod variant_list_construct;
-mod variant_list_insert;
 mod variant_object_construct;
 mod variant_object_insert;
 mod variant_object_keys;
@@ -72,13 +73,13 @@ pub use is_variant_null::*;
 pub use parse_json::*;
 pub use schema_of_variant::*;
 pub use to_json::*;
+pub use variant_array_append::*;
 pub use variant_conversion::*;
 pub use variant_delete::*;
 pub use variant_explode::*;
 pub use variant_get::*;
 pub use variant_get_rewrite::*;
 pub use variant_list_construct::*;
-pub use variant_list_insert::*;
 pub use variant_object_construct::*;
 pub use variant_object_insert::*;
 pub use variant_object_keys::*;
@@ -93,7 +94,8 @@ use std::sync::Arc;
 /// Register all Variant functionality with a DataFusion [`SessionContext`]
 ///
 /// This is the Spark 4.2 surface installed by [`register_spark`], plus
-/// `variant_delete` from Spark 4.3 and this crate's own functions.
+/// `variant_delete`, `variant_array_append` and `try_variant_array_append` from
+/// Spark 4.3 and this crate's own functions.
 ///
 /// JSON display applies to DataFusion's extension-aware formatters, including
 /// `DataFrame::show` and `DataFrame::to_string`.
@@ -112,11 +114,12 @@ pub fn register_all(ctx: &mut SessionContext) -> Result<()> {
     register_spark(ctx, SparkVersion::V4_2)?;
     for udf in [
         ScalarUDF::new_from_impl(VariantDeleteUdf::default()),
+        ScalarUDF::new_from_impl(VariantArrayAppendUdf::default()),
+        ScalarUDF::new_from_impl(TryVariantArrayAppendUdf::default()),
         ScalarUDF::new_from_impl(VariantObjectConstruct::default()),
         ScalarUDF::new_from_impl(VariantObjectKeys::default()),
         ScalarUDF::new_from_impl(VariantObjectInsert::default()),
         ScalarUDF::new_from_impl(VariantListConstruct::default()),
-        ScalarUDF::new_from_impl(VariantListInsert::default()),
     ] {
         ctx.register_udf(Arc::new(udf))?;
     }

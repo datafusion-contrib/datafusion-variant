@@ -15,7 +15,9 @@ See [Getting started](getting-started.md) for setup and the [cookbook](cookbook/
 | [`to_json(value[, options])`](#to_json) | Serializes a Variant value to a JSON string. |
 | [`to_variant_object(expression)`](#to_variant_object) | Converts an array, struct, or string-keyed map to VARIANT. |
 | [`try_parse_json(json)`](#try_parse_json) | Parses a JSON string into a Variant value, returning SQL NULL for invalid JSON. |
+| [`try_variant_array_append(v, path, value)`](#try_variant_array_append) | Like `variant_array_append`, but returns NULL when the target is not an array or a path segment does not match the value it reaches. |
 | [`try_variant_get(value, path[, type])`](#try_variant_get) | Extracts the value at a path and optionally converts it to a SQL type, returning SQL NULL when the result-type conversion fails. |
+| [`variant_array_append(v, path, value)`](#variant_array_append) | Appends a value to the array at a JSONPath. |
 | [`variant_delete(v, path1[, path2, ...])`](#variant_delete) | Deletes object fields or array elements at one or more JSONPaths, applied left to right. |
 | [`variant_get(value, path[, type])`](#variant_get) | Extracts the value at a path and optionally converts it to a SQL type. |
 
@@ -255,6 +257,27 @@ still raise errors. Shares the parser limitations of `parse_json`.
 +--------------+--------------+
 ```
 
+## `try_variant_array_append`
+
+Like `variant_array_append`, but returns NULL when the target is not an array or a path segment does not match the value it reaches. Invalid paths and malformed Variant values still raise an error.
+
+| | |
+| --- | --- |
+| **Syntax** | `try_variant_array_append(v, path, value)` |
+| **Arguments** | `v`: Variant expression to update.<br>`path`: String expression identifying the target array. See [Variant paths](paths.md).<br>`value`: Variant, or any value `CAST(... AS VARIANT)` accepts, to append. |
+| **Related** | [`variant_array_append`](#variant_array_append) |
+
+**Example**
+
+```sql
+> SELECT try_variant_array_append(parse_json('{"a":1}'), '$.a', 2) IS NULL AS mismatch;
++----------+
+| mismatch |
++----------+
+| true     |
++----------+
+```
+
 ## `try_variant_get`
 
 Extracts the value at a path and optionally converts it to a SQL type,
@@ -298,6 +321,27 @@ getter or colon access uses the same conversion policy as `try_variant_get`.
 +-----------+----------+------------+
 | true      | true     | true       |
 +-----------+----------+------------+
+```
+
+## `variant_array_append`
+
+Appends a value to the array at a JSONPath. `$` targets the root. A missing object key or out-of-range array index leaves the value unchanged. Errors when the target is not an array or a path segment does not match the value it reaches. Returns NULL if any argument is SQL NULL. A Variant null value is appended as an element.
+
+| | |
+| --- | --- |
+| **Syntax** | `variant_array_append(v, path, value)` |
+| **Arguments** | `v`: Variant expression to update.<br>`path`: String expression identifying the target array. See [Variant paths](paths.md).<br>`value`: Variant, or any value `CAST(... AS VARIANT)` accepts, to append. |
+| **Related** | [`try_variant_array_append`](#try_variant_array_append) |
+
+**Example**
+
+```sql
+> SELECT variant_array_append(parse_json('{"a":[1,2]}'), '$.a', 3) AS v;
++---------------+
+| v             |
++---------------+
+| {"a":[1,2,3]} |
++---------------+
 ```
 
 ## `variant_delete`
