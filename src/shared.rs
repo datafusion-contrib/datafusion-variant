@@ -106,8 +106,8 @@ pub fn try_parse_string_columnar(array: &Arc<dyn Array>) -> Result<Vec<Option<&s
 /// Unshredded Variant rows, decoded with full validation because Arrow's
 /// infallible accessors and iterators panic on malformed bytes.
 ///
-/// TODO: use fallible shallow views when available:
-/// https://github.com/apache/arrow-rs/pull/11511
+/// TODO: read through views once available:
+/// https://github.com/apache/arrow-rs/issues/12513
 pub(crate) struct ValidatedVariants {
     nulls: Option<NullBuffer>,
     metadata: BinaryViewArray,
@@ -136,6 +136,14 @@ impl ValidatedVariants {
                 .as_binary_view()
                 .clone(),
         })
+    }
+
+    pub(crate) fn metadata(&self) -> &BinaryViewArray {
+        &self.metadata
+    }
+
+    pub(crate) fn nulls(&self) -> Option<&NullBuffer> {
+        self.nulls.as_ref()
     }
 
     pub(crate) fn is_null(&self, row: usize) -> bool {

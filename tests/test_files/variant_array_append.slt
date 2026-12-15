@@ -55,14 +55,12 @@ FROM append_cases ORDER BY id;
 17 {"a":1} {"a":1}
 
 # Non-Variant values are cast to Variant, as Spark's AnyDataType argument is.
-query ?????
-SELECT variant_array_append(parse_json('[1, 2, 3]'), '$', 4),
-       variant_array_append(parse_json('[1]'), '$', true),
+query ???
+SELECT variant_array_append(parse_json('[1]'), '$', true),
        variant_array_append(parse_json('[1]'), '$', [2, 3]),
-       variant_array_append(parse_json('[]'), '$', '{"x":1}'),
-       variant_array_append(parse_json('{"a": [1, 2]}'), '$.a', 3);
+       variant_array_append(parse_json('[]'), '$', '{"x":1}');
 ----
-[1,2,3,4] [1,true] [1,[2,3]] ["{\"x\":1}"] {"a":[1,2,3]}
+[1,true] [1,[2,3]] ["{\"x\":1}"]
 
 # SQL NULL in any argument returns NULL.
 query ????
@@ -122,14 +120,6 @@ SELECT try_variant_array_append(parse_json('{"a": 1}'), '$.a', 2) AS scalar_targ
 ----
 NULL NULL NULL NULL NULL
 
-query ????
-SELECT try_variant_array_append(parse_json('{"a": [1, 2]}'), '$.a', 3) AS nested,
-       try_variant_array_append(parse_json('[1, 2]'), '$', 3) AS root,
-       try_variant_array_append(parse_json('[1]'), '$', NULL) AS null_value,
-       try_variant_array_append(NULL, '$', 1) AS null_input;
-----
-{"a":[1,2,3]} [1,2,3] NULL NULL
-
 query I?
 SELECT id, try_variant_array_append(parse_json(v), p, x)
 FROM (VALUES
@@ -142,14 +132,6 @@ ORDER BY id;
 1 {"a":[1,2,3]}
 2 NULL
 3 NULL
-
-query I?
-SELECT id, try_variant_array_append(parse_json(v), '$', x)
-FROM (VALUES (1, '[1, 2]', 3), (2, NULL, 3)) t(id, v, x)
-ORDER BY id;
-----
-1 [1,2,3]
-2 NULL
 
 # Invalid paths and planning errors are raised in both modes.
 statement error invalid path

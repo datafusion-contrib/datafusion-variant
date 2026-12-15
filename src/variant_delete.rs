@@ -4,8 +4,7 @@
 
 use std::sync::Arc;
 
-use arrow::array::{Array, ArrayRef, BinaryViewArray, StructArray, cast::AsArray, new_null_array};
-use arrow::compute::cast;
+use arrow::array::{Array, ArrayRef, BinaryViewArray, StructArray, new_null_array};
 use arrow_schema::{DataType, Field};
 use datafusion::common::{exec_datafusion_err, exec_err};
 use datafusion::error::Result;
@@ -16,11 +15,12 @@ use datafusion::scalar::ScalarValue;
 use datafusion_doc::Documentation;
 use datafusion_macros::user_doc;
 use parquet_variant::{Variant, VariantPath};
-use parquet_variant_compute::{VariantArray, VariantValueArrayBuilder, unshred_variant};
+use parquet_variant_compute::VariantValueArrayBuilder;
 
 use crate::path_edit::{EditOutcome, PathEdit, edit_at_path};
 use crate::shared::{
-    try_field_as_variant_array, try_parse_string_columnar, try_parse_string_scalar,
+    ValidatedVariants, try_field_as_variant_array, try_parse_string_columnar,
+    try_parse_string_scalar,
 };
 use crate::variant_type::variant_field;
 
@@ -127,40 +127,13 @@ impl ScalarUDFImpl for VariantDeleteUdf {
             new_null_array(args.return_field.data_type(), rows)
         } else {
             let mut output = VariantValueArrayBuilder::new(rows);
-            let input = VariantArray::try_new(arrays[0].as_ref())?;
-            let unshredded;
-            let input = if input
-                .typed_value_column()
-                .is_some_and(|v| v.data_type() != &DataType::Null)
-            {
-                // TODO: adopt Arrow's missing-metadata-key panic fix:
-                // https://github.com/apache/arrow-rs/issues/11069
-                unshredded = unshred_variant(&input)?;
-                &unshredded
-            } else {
-                &input
-            };
-            let metadata = cast(input.metadata_column(), &DataType::BinaryView)?;
-            let metadata_values = metadata.as_binary_view();
-            let values = cast(input.value_column(), &DataType::BinaryView)?;
-            let values = values.as_binary_view();
-            for row in 0..input.len() {
+            let input = ValidatedVariants::try_new(arrays[0].as_ref())?;
+            for row in 0..rows {
                 if input.is_null(row) {
                     output.append_value(Variant::Null);
                     continue;
                 }
-                if metadata_values.is_null(row) {
-                    return exec_err!("variant_delete: missing Variant metadata");
-                }
-                // Full validation prevents panics in Arrow's infallible iterators.
-                // Spark can skip decoding the removed subtree. TODO: use shallow
-                // fallible views when available: https://github.com/apache/arrow-rs/pull/11511
-                let bytes = if values.is_null(row) {
-                    &[0]
-                } else {
-                    values.value(row)
-                };
-                let original = Variant::try_new(metadata_values.value(row), bytes)?;
+                let original = input.value(row)?;
                 let mut current: Option<BinaryViewArray> = None;
                 for (index, path) in paths.iter().enumerate() {
                     let dynamic;
@@ -197,9 +170,9 @@ impl ScalarUDFImpl for VariantDeleteUdf {
                         }
                     } else if let Some(path) = path {
                         let mut builder = VariantValueArrayBuilder::new(1);
-                        let mut row = builder.builder_ext(original.metadata());
+                        let mut scratch = builder.builder_ext(original.metadata());
                         if matches!(
-                            edit_at_path(&mut row, value, path, &PathEdit::Delete)?,
+                            edit_at_path(&mut scratch, value, path, &PathEdit::Delete)?,
                             EditOutcome::Edited
                         ) {
                             current = Some(builder.build()?);
@@ -212,7 +185,10 @@ impl ScalarUDFImpl for VariantDeleteUdf {
             };
             Arc::new(StructArray::try_new(
                 storage.clone(),
-                vec![metadata, Arc::new(output.build()?)],
+                vec![
+                    Arc::new(input.metadata().clone()),
+                    Arc::new(output.build()?),
+                ],
                 input.nulls().cloned(),
             )?)
         };

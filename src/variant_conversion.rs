@@ -243,7 +243,7 @@ pub(crate) fn validate_source(field: &Field, allow_objects: bool) -> Result<()> 
     }
 }
 
-fn convert_to_variant(value: &ColumnarValue, safe: bool) -> Result<ColumnarValue> {
+pub(crate) fn convert_to_variant(value: &ColumnarValue, safe: bool) -> Result<ColumnarValue> {
     let options = CastOptions {
         safe,
         ..Default::default()

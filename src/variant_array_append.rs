@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use arrow::array::new_null_array;
-use arrow::compute::CastOptions;
 use arrow_schema::{DataType, FieldRef};
 use datafusion::common::{exec_datafusion_err, exec_err, plan_err, utils::take_function_args};
 use datafusion::error::Result;
@@ -17,14 +16,14 @@ use datafusion::scalar::ScalarValue;
 use datafusion_doc::Documentation;
 use datafusion_macros::user_doc;
 use parquet_variant::VariantPath;
-use parquet_variant_compute::{VariantArrayBuilder, cast_to_variant_with_options};
+use parquet_variant_compute::VariantArrayBuilder;
 
 use crate::path_edit::{EditOutcome, PathEdit, edit_at_path};
 use crate::shared::{
     ValidatedVariants, try_field_as_variant_array, try_parse_string_columnar,
     try_parse_string_scalar,
 };
-use crate::variant_conversion::validate_source;
+use crate::variant_conversion::{convert_to_variant, validate_source};
 use crate::variant_type::{is_variant, variant_field};
 
 /// Append a value to an array inside a Variant, as Spark 4.3 `variant_array_append`.
@@ -159,10 +158,7 @@ fn return_field_for_append(name: &str, args: ReturnFieldArgs, safe: bool) -> Res
     if input.data_type() != &DataType::Null {
         try_field_as_variant_array(input)?;
     }
-    if !matches!(
-        path.data_type(),
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Null
-    ) {
+    if !(path.data_type().is_string() || path.data_type() == &DataType::Null) {
         return plan_err!("{name} path must be a string");
     }
     if !is_variant(value) {
@@ -187,7 +183,11 @@ fn invoke_append(name: &str, args: ScalarFunctionArgs, safe: bool) -> Result<Col
             .map(|path| parse_path(name, path))
             .transpose()?,
     };
-    let value_is_variant = is_variant(&args.arg_fields[2]);
+    let value = if is_variant(&args.arg_fields[2]) || args.args[2].data_type() == DataType::Null {
+        args.args[2].clone()
+    } else {
+        convert_to_variant(&args.args[2], false)?
+    };
     let return_type = args.return_field.data_type();
     make_scalar_function(
         |arrays| {
@@ -197,16 +197,7 @@ fn invoke_append(name: &str, args: ScalarFunctionArgs, safe: bool) -> Result<Col
             }
             let inputs = ValidatedVariants::try_new(inputs.as_ref())?;
             let paths = try_parse_string_columnar(paths)?;
-            let values = if value_is_variant {
-                ValidatedVariants::try_new(values.as_ref())?
-            } else {
-                let options = CastOptions {
-                    safe: false,
-                    ..Default::default()
-                };
-                let values = cast_to_variant_with_options(values.as_ref(), &options)?;
-                ValidatedVariants::try_new(values.inner())?
-            };
+            let values = ValidatedVariants::try_new(values.as_ref())?;
             let mut output = VariantArrayBuilder::new(paths.len());
             for (row, path_text) in paths.into_iter().enumerate() {
                 let Some(path_text) = path_text else {
@@ -242,7 +233,7 @@ fn invoke_append(name: &str, args: ScalarFunctionArgs, safe: bool) -> Result<Col
             Ok(Arc::new(output.build().into_inner()))
         },
         vec![],
-    )(&args.args)
+    )(&[args.args[0].clone(), args.args[1].clone(), value])
 }
 
 fn parse_path<'a>(name: &str, path: &'a str) -> Result<VariantPath<'a>> {
