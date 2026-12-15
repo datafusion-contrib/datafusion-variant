@@ -62,7 +62,6 @@ mod variant_get_rewrite;
 mod variant_list_construct;
 mod variant_object_construct;
 mod variant_object_insert;
-mod variant_object_keys;
 mod variant_path;
 mod variant_type;
 
@@ -82,7 +81,6 @@ pub use variant_get_rewrite::*;
 pub use variant_list_construct::*;
 pub use variant_object_construct::*;
 pub use variant_object_insert::*;
-pub use variant_object_keys::*;
 pub use variant_type::*;
 
 use datafusion::error::Result;
@@ -117,7 +115,6 @@ pub fn register_all(ctx: &mut SessionContext) -> Result<()> {
         ScalarUDF::new_from_impl(VariantArrayAppendUdf::default()),
         ScalarUDF::new_from_impl(TryVariantArrayAppendUdf::default()),
         ScalarUDF::new_from_impl(VariantObjectConstruct::default()),
-        ScalarUDF::new_from_impl(VariantObjectKeys::default()),
         ScalarUDF::new_from_impl(VariantObjectInsert::default()),
         ScalarUDF::new_from_impl(VariantListConstruct::default()),
     ] {

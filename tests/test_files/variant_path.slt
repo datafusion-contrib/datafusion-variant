@@ -68,7 +68,3 @@ true true
 # Paths start with `$`, as in Spark.
 statement error invalid Variant path "a": paths start with
 SELECT variant_get(parse_json('{"a":1}'), 'a');
-
-# Other path functions share the parser.
-statement error invalid Variant path
-SELECT variant_object_keys(parse_json('{}'), '$bad');
