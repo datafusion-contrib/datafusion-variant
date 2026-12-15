@@ -2,14 +2,17 @@
 
 use std::sync::Arc;
 
-use arrow::array::{Array, cast::AsArray};
+use arrow::array::{Array, BinaryViewArray, cast::AsArray};
 #[cfg(test)]
 use arrow::array::{ArrayRef, StructArray};
+use arrow::buffer::NullBuffer;
+use arrow::compute::cast;
 use arrow_schema::{DataType, Field};
 use datafusion::common::exec_datafusion_err;
 use datafusion::error::Result;
 use datafusion::{common::exec_err, scalar::ScalarValue};
-use parquet_variant_compute::{VariantArray, VariantType};
+use parquet_variant::Variant;
+use parquet_variant_compute::{VariantArray, VariantType, unshred_variant};
 
 #[cfg(test)]
 use parquet_variant_compute::VariantArrayBuilder;
@@ -98,6 +101,59 @@ pub fn try_parse_string_columnar(array: &Arc<dyn Array>) -> Result<Vec<Option<&s
     }
 
     Err(exec_datafusion_err!("expected string array"))
+}
+
+/// Unshredded Variant rows, decoded with full validation because Arrow's
+/// infallible accessors and iterators panic on malformed bytes.
+///
+/// TODO: use fallible shallow views when available:
+/// https://github.com/apache/arrow-rs/pull/11511
+pub(crate) struct ValidatedVariants {
+    nulls: Option<NullBuffer>,
+    metadata: BinaryViewArray,
+    values: BinaryViewArray,
+}
+
+impl ValidatedVariants {
+    pub(crate) fn try_new(array: &dyn Array) -> Result<Self> {
+        let array = VariantArray::try_new(array)?;
+        let array = if array
+            .typed_value_column()
+            .is_some_and(|typed| typed.data_type() != &DataType::Null)
+        {
+            // TODO: adopt Arrow's missing-metadata-key panic fix:
+            // https://github.com/apache/arrow-rs/issues/11069
+            unshred_variant(&array)?
+        } else {
+            array
+        };
+        Ok(Self {
+            nulls: array.nulls().cloned(),
+            metadata: cast(array.metadata_column(), &DataType::BinaryView)?
+                .as_binary_view()
+                .clone(),
+            values: cast(array.value_column(), &DataType::BinaryView)?
+                .as_binary_view()
+                .clone(),
+        })
+    }
+
+    pub(crate) fn is_null(&self, row: usize) -> bool {
+        self.nulls.as_ref().is_some_and(|nulls| nulls.is_null(row))
+    }
+
+    /// The value of a non-null `row`. A missing `value` is Variant null.
+    pub(crate) fn value(&self, row: usize) -> Result<Variant<'_, '_>> {
+        if self.metadata.is_null(row) {
+            return exec_err!("missing Variant metadata");
+        }
+        let value = if self.values.is_null(row) {
+            &[0]
+        } else {
+            self.values.value(row)
+        };
+        Ok(Variant::try_new(self.metadata.value(row), value)?)
+    }
 }
 
 /// This is similar to anyhow's ensure! macro

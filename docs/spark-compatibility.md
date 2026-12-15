@@ -62,7 +62,8 @@ except in the shredded cases below.
 | Reading a missing field from a shredded object as Variant returns Variant null instead of SQL NULL. Casting a shredded Variant null to a struct returns a struct of NULL fields instead of NULL. | **Arrow `variant_get`.** [arrow-rs#11191](https://github.com/apache/arrow-rs/issues/11191) and [arrow-rs#11301](https://github.com/apache/arrow-rs/issues/11301). [`variant_sql_type.slt`][t-variant-sql-type]. |
 | Some `variant_get` calls on shredded data, or on Variant columns stored as `Binary` or `LargeBinary`, fail because the result does not match the declared output type. | **Crate:** the declared return type does not always match what Arrow returns. [`variant_sql_type.slt`][t-variant-sql-type], [`is_variant_null.slt`][t-is-variant-null]. |
 | `is_valid_variant` rejects some bytes that Spark accepts. It checks metadata, UTF-8, key order and uniqueness, offsets, nesting, and date and time ranges. | **Arrow validation** is stricter than Spark, and this crate keeps Arrow's rules. [`is_valid_variant.slt`][t-is-valid]. |
-| `variant_explode` and `variant_delete` validate the whole input, so they reject malformed values that Spark never reads. | **Crate:** inputs are fully validated before they are traversed. [`variant_delete.slt`][t-delete]. |
+| `variant_explode`, `variant_delete`, `variant_array_append` and `try_variant_array_append` validate the whole input, so they reject malformed values that Spark never reads. | **Crate:** inputs are fully validated before they are traversed. [`variant_delete.slt`][t-delete], [`variant_array_append.slt`][t-array-append]. |
+| `variant_array_append` rejects an array of Variant values, which Spark appends as a nested array. | **DataFusion and Arrow.** `make_array` drops the element's Variant extension ([apache/datafusion#21982](https://github.com/apache/datafusion/issues/21982)), and Arrow cannot convert nested Variant fields ([arrow-rs#11942](https://github.com/apache/arrow-rs/issues/11942)). [`variant_array_append.slt`][t-array-append]. |
 | Malformed shredded metadata can panic while a value is reconstructed. | **Arrow `unshred_variant`.** [arrow-rs#11069](https://github.com/apache/arrow-rs/issues/11069). |
 
 ## Beyond Spark 4.2
@@ -75,8 +76,9 @@ except in the shredded cases below.
 - UUID values in Variant can be read, but SQL UUID values cannot be converted to
   Variant yet. [arrow-rs#11937](https://github.com/apache/arrow-rs/issues/11937).
 - `variant_object_construct`, `variant_object_insert`, `variant_object_keys`,
-  `variant_list_construct`, `variant_list_insert` and `variant_delete` are not
-  Spark 4.2 functions. Spark added `variant_delete` in 4.3.
+  `variant_list_construct`, `variant_delete`, `variant_array_append` and
+  `try_variant_array_append` are not Spark 4.2 functions. Spark added the last
+  three in 4.3.
 - Errors use DataFusion and Arrow messages, not Spark error classes. The ported
   tests check the kind of error.
 - `typeof` and other general Spark functions are not provided.
@@ -105,4 +107,5 @@ fixes and their releases are tracked in
 [t-is-variant-null]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/is_variant_null.slt
 [t-is-valid]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/is_valid_variant.slt
 [t-delete]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_delete.slt
+[t-array-append]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_array_append.slt
 [t-variant-conversion]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_conversion.slt

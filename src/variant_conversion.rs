@@ -194,7 +194,7 @@ impl FunctionRewrite for VariantConversionRewrite {
 // TODO: reuse Arrow's type-support checks once exposed for planning, while
 // retaining Spark's CAST/to_variant_object restrictions here.
 // https://github.com/apache/arrow-rs/issues/11946
-fn validate_source(field: &Field, allow_objects: bool) -> Result<()> {
+pub(crate) fn validate_source(field: &Field, allow_objects: bool) -> Result<()> {
     if is_variant(field) {
         // TODO(arrow-rs): teach cast_to_variant to honor nested Variant extension
         // fields instead of serializing their metadata/value storage as objects.
