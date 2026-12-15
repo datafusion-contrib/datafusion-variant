@@ -80,7 +80,7 @@ impl ScalarUDFImpl for VariantInsertUdf {
 /// mismatch error, as Spark 4.3 `try_variant_insert`.
 #[user_doc(
     doc_section(label = "Variant Functions"),
-    description = "Like `variant_insert`, but returns NULL when the field already exists or a path segment does not match the value it reaches. Invalid paths, indices past the size limit and malformed Variant values still raise an error.",
+    description = "Like `variant_insert`, but returns NULL when the field already exists or a path segment does not match the value it reaches. Invalid paths, padding past the 128 MiB size limit and malformed Variant values still raise an error.",
     syntax_example = "try_variant_insert(v, path, value)",
     sql_example = r#"```sql
 > SELECT try_variant_insert(parse_json('{"a":1}'), '$.a', 2) IS NULL AS duplicate;

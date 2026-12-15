@@ -50,9 +50,8 @@ pub(crate) enum EditOutcome {
     Duplicate,
 }
 
-// Spark's VariantUtil.SIZE_LIMIT. An array padded past this many nulls cannot
-// fit, so Spark always fails with VARIANT_SIZE_LIMIT.
-const MAX_INSERT_INDEX: usize = 128 * 1024 * 1024;
+// Spark's VariantUtil.SIZE_LIMIT.
+const SIZE_LIMIT: usize = 128 * 1024 * 1024;
 
 /// Writes `value` with `edit` applied at `path`. Unless the outcome is
 /// `Edited`, nothing is written: unfinished builders roll back on drop.
@@ -93,6 +92,7 @@ pub(crate) fn edit_at_path(
                 }
             }
             if let (EditOutcome::Missing, PathEdit::Insert(element)) = (&outcome, edit) {
+                check_padding(0, rest)?;
                 let mut field = ObjectFieldBuilder::new(name, &mut output);
                 insert_new_path(&mut field, rest, element)?;
                 outcome = EditOutcome::Edited;
@@ -124,7 +124,10 @@ pub(crate) fn edit_at_path(
                 }
             }
             if let (EditOutcome::Missing, PathEdit::Insert(element)) = (&outcome, edit) {
-                pad_with_nulls(&mut output, list.len(), *index)?;
+                check_padding(index - list.len(), rest)?;
+                for _ in list.len()..*index {
+                    output.append_null();
+                }
                 insert_new_path(&mut output, rest, element)?;
                 outcome = EditOutcome::Edited;
             }
@@ -153,7 +156,9 @@ fn insert_new_path(
         }
         Some((VariantPathElement::Index { index }, rest)) => {
             let mut list = builder.try_new_list()?;
-            pad_with_nulls(&mut list, 0, *index)?;
+            for _ in 0..*index {
+                list.append_null();
+            }
             insert_new_path(&mut list, rest, value)?;
             list.finish();
         }
@@ -164,12 +169,31 @@ fn insert_new_path(
     Ok(())
 }
 
-fn pad_with_nulls(builder: &mut impl VariantBuilderExt, from: usize, to: usize) -> Result<()> {
-    if to > MAX_INSERT_INDEX {
-        return exec_err!("array index {to} exceeds the 128 MiB Variant size limit");
-    }
-    for _ in from..to {
-        builder.append_null();
+/// Errors before writing when the Variant nulls an insert pads, `nulls` here and
+/// those for the index segments of `rest`, alone exceed Spark's size limit. Each
+/// costs a value byte and an offset at least as wide as Spark's `getIntegerSize`
+/// of the null count, so Spark fails with VARIANT_SIZE_LIMIT too.
+fn check_padding(nulls: usize, rest: &[VariantPathElement<'_>]) -> Result<()> {
+    let bytes = |nulls: usize| {
+        let offset = match nulls {
+            0..=0xFF => 1,
+            0x100..=0xFFFF => 2,
+            0x1_0000..=0xFF_FFFF => 3,
+            _ => 4,
+        };
+        nulls * (1 + offset)
+    };
+    let indices = rest.iter().filter_map(|segment| match segment {
+        VariantPathElement::Index { index } => Some(*index),
+        _ => None,
+    });
+    let size = indices.fold(bytes(nulls), |size, index| {
+        size.saturating_add(bytes(index))
+    });
+    if size > SIZE_LIMIT {
+        return exec_err!(
+            "padding the inserted path with nulls exceeds the 128 MiB Variant size limit"
+        );
     }
     Ok(())
 }

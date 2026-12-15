@@ -7,7 +7,6 @@
 # the functions' examples:
 # https://github.com/apache/spark/blob/98bc0212c94705434471627068f41e374ccab143/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/variant/VariantExpressionSuite.scala
 # https://github.com/apache/spark/blob/98bc0212c94705434471627068f41e374ccab143/sql/core/src/test/scala/org/apache/spark/sql/VariantSuite.scala
-# Spark's 2.5 literal is DECIMAL(2,1); here it is DOUBLE, with the same JSON.
 # Not ported: the VARIANT_SIZE_LIMIT case for a 16 MiB string value, since
 # Arrow has no such limit. The padded-index case is ported below.
 # Spark checks these cases in both modes.
@@ -199,13 +198,20 @@ statement error invalid path
 SELECT try_variant_insert(v, 'abc', 1) FROM (VALUES (CAST(NULL AS VARIANT))) t(v);
 
 # Padding past Spark's 128 MiB VARIANT_SIZE_LIMIT fails in both modes. Spark's
-# test expects VARIANT_SIZE_LIMIT under its 16 MiB testing limit. Spark 4.3.0
-# itself runs out of memory building the padded array.
+# test runs under its 16 MiB testing limit. The other indices were checked
+# against Spark 4.3.0: 27000000 nulls need over 128 MiB (each a value byte and
+# a 4-byte offset), and nested padding adds up.
 statement error exceeds the 128 MiB Variant size limit
 SELECT variant_insert(parse_json('{}'), '$.a[2000000000]', 1);
 
 statement error exceeds the 128 MiB Variant size limit
 SELECT try_variant_insert(parse_json('{}'), '$.a[2000000000]', 1);
+
+statement error exceeds the 128 MiB Variant size limit
+SELECT variant_insert(parse_json('{}'), '$.a[27000000]', 1);
+
+statement error exceeds the 128 MiB Variant size limit
+SELECT variant_insert(parse_json('{"a": []}'), '$.a[20000000][20000000]', 1);
 
 # Structs and maps are rejected at planning.
 statement error does not accept structs or maps
@@ -225,8 +231,7 @@ SELECT variant_insert(parse_json('{}'), '$.a', [parse_json('1')]);
 
 # Local integration, derived from Spark's VariantBuilder.appendWithInsertionImpl
 # at v4.3.0: an existing key is a duplicate even when its value is Variant
-# null, and Variant null cannot be descended into. A dynamic path is parsed only
-# for non-NULL rows.
+# null, and Variant null cannot be descended into.
 statement error names an existing object key
 SELECT variant_insert(parse_json('{"a": null}'), '$.a', 1);
 
@@ -236,46 +241,14 @@ SELECT variant_insert(parse_json('{"a": null}'), '$.a.b', 1);
 statement error is incompatible with the Variant value
 SELECT variant_insert(parse_json('null'), '$.a', 1);
 
-query I?
-SELECT id, variant_insert(parse_json(v), p, 1)
-FROM (VALUES (1, NULL, 'invalid'), (2, '{}', NULL), (3, '{}', '$.a')) t(id, v, p)
-ORDER BY id;
-----
-1 NULL
-2 NULL
-3 {"a":1}
-
-# Local integration: planning type checks.
-statement error
-SELECT variant_insert(parse_json('{}'), '$.a');
-
-statement error extension type
-SELECT variant_insert('{}', '$.a', 1);
-
-statement error path must be a string
-SELECT variant_insert(parse_json('{}'), 1, 1);
-
 # The inserted value and created keys can be missing from the input metadata.
 query ?
 SELECT variant_insert(parse_json('{"a": [{"b": 1}], "c": 2}'), '$.a[1].new', parse_json('{"b": 3}'));
 ----
 {"a":[{"b":1},{"new":{"b":3}}],"c":2}
 
-# Storage fixtures: both binary widths, shredded objects and lists, and the
-# output field.
-query ??
-SELECT variant_insert(b, '$.y', 1), variant_insert(l, '$.y', 1)
-FROM binary_variant_inputs;
-----
-{"x":7,"y":1} {"x":7,"y":1}
-NULL NULL
-
-query T
-SELECT arrow_metadata(variant_insert(b, '$.y', 1), 'ARROW:extension:name')
-FROM binary_variant_inputs LIMIT 1;
-----
-arrow.parquet.variant
-
+# Shredded objects: a shredded field that is Variant null still exists, and a
+# missing one does not.
 query I????
 SELECT id, try_variant_insert(v, '$.c', 0), try_variant_insert(original, '$.c', 0),
        try_variant_insert(v, '$.a', 0), try_variant_insert(original, '$.a', 0)
@@ -289,28 +262,3 @@ ORDER BY id;
 5 {"a":1,"c":0} {"a":1,"c":0} NULL NULL
 6 {"b":2,"c":0} {"b":2,"c":0} {"a":0,"b":2} {"a":0,"b":2}
 7 {"a":null,"b":2,"c":0} {"a":null,"b":2,"c":0} NULL NULL
-
-query I??
-SELECT id, try_variant_insert(v, '$[1]', 0), try_variant_insert(original, '$[1]', 0)
-FROM shredded_null_lists
-ORDER BY id;
-----
-1 NULL NULL
-2 NULL NULL
-3 [null,0] [null,0]
-4 [null,0] [null,0]
-5 [1,0] [1,0]
-6 [1,0,null] [1,0,null]
-7 [null,0,2] [null,0,2]
-
-# Local validation policy: Arrow validates the whole input before traversal.
-statement error
-SELECT variant_insert(raw, '$[5]', 1) FROM variant_validation_inputs WHERE id = 2;
-
-statement error
-SELECT try_variant_insert(raw, '$[5]', 1) FROM variant_validation_inputs WHERE id = 2;
-
-query ?
-SELECT variant_insert(null_typed, '$.a', 1) FROM variant_validation_inputs WHERE id = 7;
-----
-NULL

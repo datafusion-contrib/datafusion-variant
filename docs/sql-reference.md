@@ -327,7 +327,7 @@ getter or colon access uses the same conversion policy as `try_variant_get`.
 
 ## `try_variant_insert`
 
-Like `variant_insert`, but returns NULL when the field already exists or a path segment does not match the value it reaches. Invalid paths, indices past the size limit and malformed Variant values still raise an error.
+Like `variant_insert`, but returns NULL when the field already exists or a path segment does not match the value it reaches. Invalid paths, padding past the 128 MiB size limit and malformed Variant values still raise an error.
 
 | | |
 | --- | --- |
