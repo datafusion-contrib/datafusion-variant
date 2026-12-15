@@ -60,7 +60,6 @@ mod variant_explode;
 mod variant_get;
 mod variant_get_rewrite;
 mod variant_insert;
-mod variant_list_construct;
 mod variant_object_construct;
 mod variant_path;
 mod variant_type;
@@ -79,7 +78,6 @@ pub use variant_explode::*;
 pub use variant_get::*;
 pub use variant_get_rewrite::*;
 pub use variant_insert::*;
-pub use variant_list_construct::*;
 pub use variant_object_construct::*;
 pub use variant_type::*;
 
@@ -118,7 +116,6 @@ pub fn register_all(ctx: &mut SessionContext) -> Result<()> {
         ScalarUDF::new_from_impl(VariantInsertUdf::default()),
         ScalarUDF::new_from_impl(TryVariantInsertUdf::default()),
         ScalarUDF::new_from_impl(VariantObjectConstruct::default()),
-        ScalarUDF::new_from_impl(VariantListConstruct::default()),
     ] {
         ctx.register_udf(Arc::new(udf))?;
     }

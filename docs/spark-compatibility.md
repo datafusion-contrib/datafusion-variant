@@ -77,8 +77,8 @@ except in the shredded cases below.
   Variant yet. [arrow-rs#11937](https://github.com/apache/arrow-rs/issues/11937).
 - `variant_delete`, `variant_array_append`, `try_variant_array_append`,
   `variant_insert` and `try_variant_insert` come from Spark 4.3.
-- `variant_object_construct` and `variant_list_construct` are this crate's own
-  functions and are not in any Spark release.
+- `variant_object_construct` is this crate's own function and is not in any
+  Spark release.
 - Errors use DataFusion and Arrow messages, not Spark error classes. The ported
   tests check the kind of error.
 - `typeof` and other general Spark functions are not provided.

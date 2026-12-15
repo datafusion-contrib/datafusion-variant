@@ -4,7 +4,6 @@
 # https://github.com/apache/spark/blob/4ccf07b6d91e2b126b7001741778ee28f22c6609/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/variant/VariantExpressionSuite.scala
 # All 225 ordered pairs, including both orders of every widening/conflict.
 # Build singleton Variant lists before combining rows so SQL cannot coerce their elements.
-# variant_list_construct requires scalar inputs; variant_array_append supports columns.
 
 statement ok
 SET datafusion.execution.time_zone = 'UTC';
@@ -12,21 +11,21 @@ SET datafusion.execution.time_zone = 'UTC';
 statement ok
 CREATE TABLE schema_merge_inputs AS
 SELECT * FROM (VALUES
-  (0, 'null', variant_list_construct(parse_json('null')), 'VOID'),
-  (1, 'boolean', variant_list_construct(CAST(false AS VARIANT)), 'BOOLEAN'),
-  (2, 'long', variant_list_construct(CAST(0::BIGINT AS VARIANT)), 'BIGINT'),
-  (3, 'string', variant_list_construct(CAST('' AS VARIANT)), 'STRING'),
-  (4, 'double', variant_list_construct(CAST(0::DOUBLE AS VARIANT)), 'DOUBLE'),
-  (5, 'date', variant_list_construct(CAST(DATE '1970-01-01' AS VARIANT)), 'DATE'),
-  (6, 'timestamp', variant_list_construct(CAST(CAST('1970-01-01' AS TIMESTAMP WITH TIME ZONE) AS VARIANT)), 'TIMESTAMP'),
-  (7, 'timestamp_ntz', variant_list_construct(CAST(CAST('1970-01-01' AS TIMESTAMP) AS VARIANT)), 'TIMESTAMP_NTZ'),
-  (8, 'float', variant_list_construct(CAST(0::REAL AS VARIANT)), 'FLOAT'),
-  (9, 'binary', variant_list_construct(CAST(X'' AS VARIANT)), 'BINARY'),
-  (10, 'decimal', variant_list_construct(CAST(CAST('123.456' AS DECIMAL(6,3)) AS VARIANT)), 'DECIMAL(6,3)'),
-  (11, 'array_long', variant_list_construct(parse_json('[0]')), 'ARRAY<BIGINT>'),
-  (12, 'array_double', variant_list_construct(parse_json('[0.0]')), 'ARRAY<DOUBLE>'),
-  (13, 'object_a', variant_list_construct(parse_json('{"a":""}')), 'OBJECT<a: STRING>'),
-  (14, 'object_ab', variant_list_construct(parse_json('{"a":false,"b":0}')), 'OBJECT<a: BOOLEAN, b: BIGINT>')
+  (0, 'null', variant_array_append(parse_json('[]'), '$', parse_json('null')), 'VOID'),
+  (1, 'boolean', variant_array_append(parse_json('[]'), '$', CAST(false AS VARIANT)), 'BOOLEAN'),
+  (2, 'long', variant_array_append(parse_json('[]'), '$', CAST(0::BIGINT AS VARIANT)), 'BIGINT'),
+  (3, 'string', variant_array_append(parse_json('[]'), '$', CAST('' AS VARIANT)), 'STRING'),
+  (4, 'double', variant_array_append(parse_json('[]'), '$', CAST(0::DOUBLE AS VARIANT)), 'DOUBLE'),
+  (5, 'date', variant_array_append(parse_json('[]'), '$', CAST(DATE '1970-01-01' AS VARIANT)), 'DATE'),
+  (6, 'timestamp', variant_array_append(parse_json('[]'), '$', CAST(CAST('1970-01-01' AS TIMESTAMP WITH TIME ZONE) AS VARIANT)), 'TIMESTAMP'),
+  (7, 'timestamp_ntz', variant_array_append(parse_json('[]'), '$', CAST(CAST('1970-01-01' AS TIMESTAMP) AS VARIANT)), 'TIMESTAMP_NTZ'),
+  (8, 'float', variant_array_append(parse_json('[]'), '$', CAST(0::REAL AS VARIANT)), 'FLOAT'),
+  (9, 'binary', variant_array_append(parse_json('[]'), '$', CAST(X'' AS VARIANT)), 'BINARY'),
+  (10, 'decimal', variant_array_append(parse_json('[]'), '$', CAST(CAST('123.456' AS DECIMAL(6,3)) AS VARIANT)), 'DECIMAL(6,3)'),
+  (11, 'array_long', variant_array_append(parse_json('[]'), '$', parse_json('[0]')), 'ARRAY<BIGINT>'),
+  (12, 'array_double', variant_array_append(parse_json('[]'), '$', parse_json('[0.0]')), 'ARRAY<DOUBLE>'),
+  (13, 'object_a', variant_array_append(parse_json('[]'), '$', parse_json('{"a":""}')), 'OBJECT<a: STRING>'),
+  (14, 'object_ab', variant_array_append(parse_json('[]'), '$', parse_json('{"a":false,"b":0}')), 'OBJECT<a: BOOLEAN, b: BIGINT>')
 ) AS inputs(id, name, singleton, schema);
 
 # Spark's explicit compatible pairs. Null and identical types are handled below;
