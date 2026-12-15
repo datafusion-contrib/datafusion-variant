@@ -47,12 +47,14 @@ du -sh data/jsonbench/*
 
 ## Running the queries
 
-Each layout's `create.sql` creates the `bluesky` table over its files, so pass
-it before the query files. `-i N` runs the files N times in one session and
-prints the time of each run, then the minimum, median, and maximum:
+Create the `bluesky` table over a layout's files with `-c` before the query
+files. `-i N` runs them N times in one session and prints the time of each run,
+then the minimum, median, and maximum:
 
 ```sh
-target/release/dfv -i 10 -f benchmarks/jsonbench/shredded/create.sql \
+LAYOUT=shredded
+target/release/dfv -i 10 \
+  -c "CREATE EXTERNAL TABLE IF NOT EXISTS bluesky STORED AS PARQUET LOCATION 'data/jsonbench/$LAYOUT/'" \
   -f benchmarks/jsonbench/queries/q1.sql
 ```
 
