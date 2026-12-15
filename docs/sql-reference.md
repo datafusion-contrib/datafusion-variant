@@ -17,9 +17,11 @@ See [Getting started](getting-started.md) for setup and the [cookbook](cookbook/
 | [`try_parse_json(json)`](#try_parse_json) | Parses a JSON string into a Variant value, returning SQL NULL for invalid JSON. |
 | [`try_variant_array_append(v, path, value)`](#try_variant_array_append) | Like `variant_array_append`, but returns NULL when the target is not an array or a path segment does not match the value it reaches. |
 | [`try_variant_get(value, path[, type])`](#try_variant_get) | Extracts the value at a path and optionally converts it to a SQL type, returning SQL NULL when the result-type conversion fails. |
+| [`try_variant_insert(v, path, value)`](#try_variant_insert) | Like `variant_insert`, but returns NULL when the field already exists or a path segment does not match the value it reaches. |
 | [`variant_array_append(v, path, value)`](#variant_array_append) | Appends a value to the array at a JSONPath. |
 | [`variant_delete(v, path1[, path2, ...])`](#variant_delete) | Deletes object fields or array elements at one or more JSONPaths, applied left to right. |
 | [`variant_get(value, path[, type])`](#variant_get) | Extracts the value at a path and optionally converts it to a SQL type. |
+| [`variant_insert(v, path, value)`](#variant_insert) | Inserts a value at a JSONPath. |
 
 ## `is_valid_variant`
 
@@ -323,6 +325,27 @@ getter or colon access uses the same conversion policy as `try_variant_get`.
 +-----------+----------+------------+
 ```
 
+## `try_variant_insert`
+
+Like `variant_insert`, but returns NULL when the field already exists or a path segment does not match the value it reaches. Invalid paths, padding past the 128 MiB size limit and malformed Variant values still raise an error.
+
+| | |
+| --- | --- |
+| **Syntax** | `try_variant_insert(v, path, value)` |
+| **Arguments** | `v`: Variant expression to update.<br>`path`: String expression identifying where to insert. See [Variant paths](paths.md).<br>`value`: Variant, or any value `CAST(... AS VARIANT)` accepts, to insert. |
+| **Related** | [`variant_insert`](#variant_insert) |
+
+**Example**
+
+```sql
+> SELECT try_variant_insert(parse_json('{"a":1}'), '$.a', 2) IS NULL AS duplicate;
++-----------+
+| duplicate |
++-----------+
+| true      |
++-----------+
+```
+
 ## `variant_array_append`
 
 Appends a value to the array at a JSONPath. `$` targets the root. A missing object key or out-of-range array index leaves the value unchanged. Errors when the target is not an array or a path segment does not match the value it reaches. Returns NULL if any argument is SQL NULL. A Variant null value is appended as an element.
@@ -420,4 +443,25 @@ type hint or cast target to retain a Variant result.
 +-----------+----------+------------+
 | 12.50     | 12.50    | 12.50      |
 +-----------+----------+------------+
+```
+
+## `variant_insert`
+
+Inserts a value at a JSONPath. An object key adds a field, and errors if the field already exists. An array index inserts before that element, or pads with Variant nulls past the end. Missing intermediate keys and indices are created. Errors when a path segment does not match the value it reaches. `$` alone is rejected. Returns NULL if any argument is SQL NULL.
+
+| | |
+| --- | --- |
+| **Syntax** | `variant_insert(v, path, value)` |
+| **Arguments** | `v`: Variant expression to update.<br>`path`: String expression identifying where to insert. See [Variant paths](paths.md).<br>`value`: Variant, or any value `CAST(... AS VARIANT)` accepts, to insert. |
+| **Related** | [`try_variant_insert`](#try_variant_insert) |
+
+**Example**
+
+```sql
+> SELECT variant_insert(parse_json('{"a":[1,3]}'), '$.a[1]', 2) AS v;
++---------------+
+| v             |
++---------------+
+| {"a":[1,2,3]} |
++---------------+
 ```

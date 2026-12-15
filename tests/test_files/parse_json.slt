@@ -214,7 +214,7 @@ SELECT parse_json('{"a":1,"\u0061":2}');
 # Other observed Spark differences require compatibility decisions, not encoding fixes:
 # - Spark consumes the first root in '1 2'; Arrow rejects trailing input.
 # - Spark parses '1e309' as Double infinity; Arrow rejects numeric overflow.
-# - Spark imposes a 16 MiB value limit; Arrow does not enforce that engine limit.
+# - Spark imposes a 128 MiB value limit (16 MiB in its tests). Arrow does not enforce that engine limit.
 # These are documented rather than asserting Spark policy is an Arrow bug.
 # APIs still outside this port: configurable duplicate-key allowance, legacy
 # Unicode validation (#71).

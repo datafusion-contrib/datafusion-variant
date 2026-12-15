@@ -293,6 +293,7 @@ async fn run_sqllogictests() -> Result<(), Box<dyn std::error::Error>> {
         if relative_path == Path::new("is_valid_variant.slt")
             || relative_path == Path::new("variant_delete.slt")
             || relative_path == Path::new("variant_array_append.slt")
+            || relative_path == Path::new("variant_insert.slt")
             || relative_path == Path::new("is_variant_null.slt")
             || relative_path == Path::new("variant_sql_type.slt")
             || relative_path == Path::new("variant_explode.slt")
