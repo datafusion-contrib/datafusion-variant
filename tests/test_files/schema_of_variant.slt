@@ -233,7 +233,7 @@ ARRAY<DECIMAL(20,0)>
 
 # Same schema inference over explicitly constructed Spark input values.
 query T
-SELECT schema_of_variant(variant_list_construct(parse_json('null'), CAST(1 AS VARIANT), CAST(CAST('1' AS DECIMAL(1,0)) AS VARIANT)));
+SELECT schema_of_variant(variant_array_append(variant_array_append(variant_array_append(parse_json('[]'), '$', parse_json('null')), '$', CAST(1 AS VARIANT)), '$', CAST(CAST('1' AS DECIMAL(1,0)) AS VARIANT)));
 ----
 ARRAY<DECIMAL(20,0)>
 
@@ -247,7 +247,7 @@ ARRAY<DECIMAL(21,1)>
 
 # Same schema inference over explicitly constructed Spark input values.
 query T
-SELECT schema_of_variant(variant_list_construct(parse_json('null'), CAST(1 AS VARIANT), CAST(CAST('1.1' AS DECIMAL(2,1)) AS VARIANT)));
+SELECT schema_of_variant(variant_array_append(variant_array_append(variant_array_append(parse_json('[]'), '$', parse_json('null')), '$', CAST(1 AS VARIANT)), '$', CAST(CAST('1.1' AS DECIMAL(2,1)) AS VARIANT)));
 ----
 ARRAY<DECIMAL(21,1)>
 
@@ -261,7 +261,7 @@ ARRAY<DECIMAL(12,6)>
 
 # Same schema inference over explicitly constructed Spark input values.
 query T
-SELECT schema_of_variant(variant_list_construct(CAST(CAST('123456.789' AS DECIMAL(9,3)) AS VARIANT), CAST(CAST('123.456789' AS DECIMAL(9,6)) AS VARIANT)));
+SELECT schema_of_variant(variant_array_append(variant_array_append(parse_json('[]'), '$', CAST(CAST('123456.789' AS DECIMAL(9,3)) AS VARIANT)), '$', CAST(CAST('123.456789' AS DECIMAL(9,6)) AS VARIANT)));
 ----
 ARRAY<DECIMAL(12,6)>
 
@@ -275,7 +275,7 @@ ARRAY<DECIMAL(38,0)>
 
 # Same schema inference over explicitly constructed Spark input values.
 query T
-SELECT schema_of_variant(variant_list_construct(CAST(1 AS VARIANT), CAST(CAST('11111111111111111111111111111111111111' AS DECIMAL(38,0)) AS VARIANT)));
+SELECT schema_of_variant(variant_array_append(variant_array_append(parse_json('[]'), '$', CAST(1 AS VARIANT)), '$', CAST(CAST('11111111111111111111111111111111111111' AS DECIMAL(38,0)) AS VARIANT)));
 ----
 ARRAY<DECIMAL(38,0)>
 
@@ -289,7 +289,7 @@ ARRAY<DOUBLE>
 
 # Same schema inference over explicitly constructed Spark input values.
 query T
-SELECT schema_of_variant(variant_list_construct(CAST(CAST('1.1' AS DECIMAL(2,1)) AS VARIANT), CAST(CAST('11111111111111111111111111111111111111' AS DECIMAL(38,0)) AS VARIANT)));
+SELECT schema_of_variant(variant_array_append(variant_array_append(parse_json('[]'), '$', CAST(CAST('1.1' AS DECIMAL(2,1)) AS VARIANT)), '$', CAST(CAST('11111111111111111111111111111111111111' AS DECIMAL(38,0)) AS VARIANT)));
 ----
 ARRAY<DOUBLE>
 
