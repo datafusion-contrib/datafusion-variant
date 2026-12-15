@@ -75,9 +75,11 @@ except in the shredded cases below.
   [`is_valid_variant.slt`][t-is-valid] rejects.
 - UUID values in Variant can be read, but SQL UUID values cannot be converted to
   Variant yet. [arrow-rs#11937](https://github.com/apache/arrow-rs/issues/11937).
-- `variant_object_construct`, `variant_object_insert`, `variant_list_construct`,
-  `variant_delete`, `variant_array_append` and `try_variant_array_append` are
-  not Spark 4.2 functions. Spark added the last three in 4.3.
+- `variant_delete`, `variant_array_append` and `try_variant_array_append` come
+  from Spark 4.3.
+- `variant_object_construct`, `variant_object_insert` and
+  `variant_list_construct` are this crate's own functions and are not in any
+  Spark release.
 - Errors use DataFusion and Arrow messages, not Spark error classes. The ported
   tests check the kind of error.
 - `typeof` and other general Spark functions are not provided.
