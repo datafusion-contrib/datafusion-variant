@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+# Adapted from Spark 4.3.0 VariantExpressionSuite "variant_insert", VariantSuite
+# "variant_insert" and "try_variant_insert" with literal/dynamic arguments, and
+# the functions' examples:
+# https://github.com/apache/spark/blob/98bc0212c94705434471627068f41e374ccab143/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/variant/VariantExpressionSuite.scala
+# https://github.com/apache/spark/blob/98bc0212c94705434471627068f41e374ccab143/sql/core/src/test/scala/org/apache/spark/sql/VariantSuite.scala
+# Spark's 2.5 literal is DECIMAL(2,1); here it is DOUBLE, with the same JSON.
+# Not ported: the VARIANT_SIZE_LIMIT case for a 16 MiB string value, since
+# Arrow has no such limit. The padded-index case is ported below.
+# Spark checks these cases in both modes.
+statement ok
+CREATE TABLE insert_cases AS
+SELECT * FROM (VALUES
+  (1, '{"a": 1}', '$.b', CAST(2 AS VARIANT)),
+  (2, '{}', '$.a', CAST(1 AS VARIANT)),
+  (3, '{"a": {"b": 1}}', '$.a.c', CAST(3 AS VARIANT)),
+  (4, '{}', '$.a.b.c', CAST(99 AS VARIANT)),
+  (5, '{}', '$.a[0]', CAST(1 AS VARIANT)),
+  (6, '["a","b","c"]', '$[1]', CAST('z' AS VARIANT)),
+  (7, '["a","b","c"]', '$[0]', CAST('z' AS VARIANT)),
+  (8, '["a","b","c"]', '$[3]', CAST('z' AS VARIANT)),
+  (9, '["a","b"]', '$[5]', CAST('z' AS VARIANT)),
+  (10, '{"a": []}', '$.a[2].b', CAST(1 AS VARIANT)),
+  (11, '{"a": [1, 2]}', '$.a[3].b', CAST(2 AS VARIANT)),
+  (12, '{}', '$.a[2]', CAST(1 AS VARIANT)),
+  (13, '{}', '$.a[2].b', CAST(1 AS VARIANT)),
+  (14, '[{"a": 1}]', '$[0].b', CAST(2 AS VARIANT)),
+  (15, '[{"x": 0}, {"a": 1}]', '$[1].b', CAST(2 AS VARIANT)),
+  (16, '{"a": [1, 2, 3]}', '$.a[1]', CAST(9 AS VARIANT)),
+  (17, '{"a": {"b": {}}}', '$[''a''].b["c"]', CAST(1 AS VARIANT)),
+  (18, '{"a": 1}', '$['''']', CAST(2 AS VARIANT)),
+  (19, '{"a": 1}', '$[''?'']', CAST(2 AS VARIANT)),
+  (20, '{"a": 1}', '$[''key with spaces'']', CAST(2 AS VARIANT)),
+  (21, '{"a": 1}', '$.fb:testid', CAST(2 AS VARIANT)),
+  (22, '{"a": 1}', '$.b', parse_json('null')),
+  (23, '{}', '$.a', CAST('{"x":1}' AS VARIANT)),
+  (24, '{}', '$.a', parse_json('{"x":1}')),
+  (25, '{}', '$.a', CAST(true AS VARIANT)),
+  (26, '{}', '$.a', CAST(7 AS VARIANT)),
+  (27, '{}', '$.a', CAST(2.5 AS VARIANT)),
+  (28, '{}', '$.a', CAST([1, 2, 3] AS VARIANT)),
+  (29, '{}', '$.a.b', CAST(1 AS VARIANT))
+) t(id, v, p, x);
+
+query I??
+SELECT id, variant_insert(parse_json(v), p, x), try_variant_insert(parse_json(v), p, x)
+FROM insert_cases ORDER BY id;
+----
+1 {"a":1,"b":2} {"a":1,"b":2}
+2 {"a":1} {"a":1}
+3 {"a":{"b":1,"c":3}} {"a":{"b":1,"c":3}}
+4 {"a":{"b":{"c":99}}} {"a":{"b":{"c":99}}}
+5 {"a":[1]} {"a":[1]}
+6 ["a","z","b","c"] ["a","z","b","c"]
+7 ["z","a","b","c"] ["z","a","b","c"]
+8 ["a","b","c","z"] ["a","b","c","z"]
+9 ["a","b",null,null,null,"z"] ["a","b",null,null,null,"z"]
+10 {"a":[null,null,{"b":1}]} {"a":[null,null,{"b":1}]}
+11 {"a":[1,2,null,{"b":2}]} {"a":[1,2,null,{"b":2}]}
+12 {"a":[null,null,1]} {"a":[null,null,1]}
+13 {"a":[null,null,{"b":1}]} {"a":[null,null,{"b":1}]}
+14 [{"a":1,"b":2}] [{"a":1,"b":2}]
+15 [{"x":0},{"a":1,"b":2}] [{"x":0},{"a":1,"b":2}]
+16 {"a":[1,9,2,3]} {"a":[1,9,2,3]}
+17 {"a":{"b":{"c":1}}} {"a":{"b":{"c":1}}}
+18 {"":2,"a":1} {"":2,"a":1}
+19 {"?":2,"a":1} {"?":2,"a":1}
+20 {"a":1,"key with spaces":2} {"a":1,"key with spaces":2}
+21 {"a":1,"fb:testid":2} {"a":1,"fb:testid":2}
+22 {"a":1,"b":null} {"a":1,"b":null}
+23 {"a":"{\"x\":1}"} {"a":"{\"x\":1}"}
+24 {"a":{"x":1}} {"a":{"x":1}}
+25 {"a":true} {"a":true}
+26 {"a":7} {"a":7}
+27 {"a":2.5} {"a":2.5}
+28 {"a":[1,2,3]} {"a":[1,2,3]}
+29 {"a":{"b":1}} {"a":{"b":1}}
+
+# Non-Variant values are cast to Variant, as Spark's AnyDataType argument is.
+query ????
+SELECT variant_insert(parse_json('{}'), '$.a', true),
+       variant_insert(parse_json('{}'), '$.a', 7),
+       variant_insert(parse_json('{}'), '$.a', [1, 2, 3]),
+       variant_insert(parse_json('["a","b","c"]'), '$[1]', 'z');
+----
+{"a":true} {"a":7} {"a":[1,2,3]} ["a","z","b","c"]
+
+# SQL NULL in any argument returns NULL.
+query ????
+SELECT variant_insert(NULL, '$.a', 1) AS null_input,
+       variant_insert(parse_json('{"a": 1}'), NULL, 1) AS null_path,
+       variant_insert(parse_json('{"a": 1}'), '$.b', CAST(NULL AS VARIANT)) AS null_variant,
+       variant_insert(parse_json('{"a": 1}'), '$.b', NULL) AS null_value;
+----
+NULL NULL NULL NULL
+
+query ????
+SELECT try_variant_insert(NULL, '$.a', 1) AS null_input,
+       try_variant_insert(parse_json('{"a": 1}'), NULL, 1) AS null_path,
+       try_variant_insert(parse_json('{"a": 1}'), '$.b', CAST(NULL AS VARIANT)) AS null_variant,
+       try_variant_insert(parse_json('{"a": 1}'), '$.b', NULL) AS null_value;
+----
+NULL NULL NULL NULL
+
+# Dynamic paths and values.
+query I??
+SELECT id, variant_insert(parse_json(v), p, x), try_variant_insert(parse_json(v), p, x)
+FROM (VALUES
+  (1, '{"a": 1}', '$.b', 2),
+  (2, '["a","b"]', '$[0]', 9),
+  (3, NULL, '$.b', 2)
+) t(id, v, p, x)
+ORDER BY id;
+----
+1 {"a":1,"b":2} {"a":1,"b":2}
+2 [9,"a","b"] [9,"a","b"]
+3 NULL NULL
+
+query I?
+SELECT id, variant_insert(parse_json(v), '$.z', x)
+FROM (VALUES (1, '{"a": 1}', 2), (2, '{"x": 5}', 9), (3, NULL, 2)) t(id, v, x)
+ORDER BY id;
+----
+1 {"a":1,"z":2}
+2 {"x":5,"z":9}
+3 NULL
+
+# A duplicate key is VARIANT_DUPLICATE_KEY in Spark, and a segment that does
+# not match the container it reaches is VARIANT_PATH_TYPE_MISMATCH.
+statement error names an existing object key
+SELECT variant_insert(parse_json('{"a": 1}'), '$.a', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('{"a": 1}'), '$.a.b', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('{"a": 1}'), '$[0]', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('{"a": [1, 2]}'), '$.a.b', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('{"a": 5}'), '$.a[0]', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('5'), '$.a', 2);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('{"a.b": 5}'), '$[''a.b''].c', 2);
+
+# try_variant_insert returns NULL for the same errors.
+query ???????
+SELECT try_variant_insert(parse_json('{"a": 1}'), '$.a', 2) AS duplicate,
+       try_variant_insert(parse_json('{"a": 1}'), '$.a.b', 2) AS into_scalar,
+       try_variant_insert(parse_json('{"a": 1}'), '$[0]', 2) AS index_on_object,
+       try_variant_insert(parse_json('{"a": [1, 2]}'), '$.a.b', 2) AS key_on_array,
+       try_variant_insert(parse_json('{"a": 5}'), '$.a[0]', 2) AS index_on_scalar,
+       try_variant_insert(parse_json('5'), '$.a', 2) AS scalar_root,
+       try_variant_insert(parse_json('{"a.b": 5}'), '$[''a.b''].c', 2) AS quoted_key;
+----
+NULL NULL NULL NULL NULL NULL NULL
+
+query I??
+SELECT id, try_variant_insert(parse_json(v), p, 2), try_variant_insert(parse_json(v), '$.b', 2)
+FROM (VALUES
+  (1, '{"a": 1}', '$.b'),
+  (2, '{"a": 1}', '$.a'),
+  (3, '{"a": 1}', '$.a.b'),
+  (4, NULL, '$.b')
+) t(id, v, p)
+ORDER BY id;
+----
+1 {"a":1,"b":2} {"a":1,"b":2}
+2 NULL {"a":1,"b":2}
+3 NULL {"a":1,"b":2}
+4 NULL NULL
+
+# Invalid paths, including `$` alone, are raised in both modes, also for NULL
+# input when the path is a literal.
+statement error invalid path
+SELECT variant_insert(parse_json('{}'), '$', 1);
+
+statement error invalid path
+SELECT try_variant_insert(parse_json('{}'), '$', 1);
+
+statement error invalid path
+SELECT variant_insert(parse_json('{}'), 'abc', 1);
+
+statement error invalid path
+SELECT try_variant_insert(parse_json('{}'), 'abc', 1);
+
+statement error invalid path
+SELECT variant_insert(v, 'abc', 1) FROM (VALUES (CAST(NULL AS VARIANT))) t(v);
+
+statement error invalid path
+SELECT try_variant_insert(v, 'abc', 1) FROM (VALUES (CAST(NULL AS VARIANT))) t(v);
+
+# Padding past Spark's 128 MiB VARIANT_SIZE_LIMIT fails in both modes. Spark's
+# test expects VARIANT_SIZE_LIMIT under its 16 MiB testing limit. Spark 4.3.0
+# itself runs out of memory building the padded array.
+statement error exceeds the 128 MiB Variant size limit
+SELECT variant_insert(parse_json('{}'), '$.a[2000000000]', 1);
+
+statement error exceeds the 128 MiB Variant size limit
+SELECT try_variant_insert(parse_json('{}'), '$.a[2000000000]', 1);
+
+# Structs and maps are rejected at planning.
+statement error does not accept structs or maps
+SELECT variant_insert(parse_json('{}'), '$.a', named_struct('x', 1));
+
+statement error does not accept structs or maps
+SELECT try_variant_insert(parse_json('{}'), '$.a', named_struct('x', 1));
+
+statement error does not accept structs or maps
+SELECT variant_insert(parse_json('{}'), '$.a', map(['x'], [1]));
+
+# Spark accepts arrays of VARIANT. Here make_array drops the element's Variant
+# extension (https://github.com/apache/datafusion/issues/21982), and the Arrow
+# cast kernel lacks nested Variant support (https://github.com/apache/arrow-rs/issues/11942).
+statement error does not accept structs or maps
+SELECT variant_insert(parse_json('{}'), '$.a', [parse_json('1')]);
+
+# Local integration, derived from Spark's VariantBuilder.appendWithInsertionImpl
+# at v4.3.0: an existing key is a duplicate even when its value is Variant
+# null, and Variant null cannot be descended into. A dynamic path is parsed only
+# for non-NULL rows.
+statement error names an existing object key
+SELECT variant_insert(parse_json('{"a": null}'), '$.a', 1);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('{"a": null}'), '$.a.b', 1);
+
+statement error is incompatible with the Variant value
+SELECT variant_insert(parse_json('null'), '$.a', 1);
+
+query I?
+SELECT id, variant_insert(parse_json(v), p, 1)
+FROM (VALUES (1, NULL, 'invalid'), (2, '{}', NULL), (3, '{}', '$.a')) t(id, v, p)
+ORDER BY id;
+----
+1 NULL
+2 NULL
+3 {"a":1}
+
+# Local integration: planning type checks.
+statement error
+SELECT variant_insert(parse_json('{}'), '$.a');
+
+statement error extension type
+SELECT variant_insert('{}', '$.a', 1);
+
+statement error path must be a string
+SELECT variant_insert(parse_json('{}'), 1, 1);
+
+# The inserted value and created keys can be missing from the input metadata.
+query ?
+SELECT variant_insert(parse_json('{"a": [{"b": 1}], "c": 2}'), '$.a[1].new', parse_json('{"b": 3}'));
+----
+{"a":[{"b":1},{"new":{"b":3}}],"c":2}
+
+# Storage fixtures: both binary widths, shredded objects and lists, and the
+# output field.
+query ??
+SELECT variant_insert(b, '$.y', 1), variant_insert(l, '$.y', 1)
+FROM binary_variant_inputs;
+----
+{"x":7,"y":1} {"x":7,"y":1}
+NULL NULL
+
+query T
+SELECT arrow_metadata(variant_insert(b, '$.y', 1), 'ARROW:extension:name')
+FROM binary_variant_inputs LIMIT 1;
+----
+arrow.parquet.variant
+
+query I????
+SELECT id, try_variant_insert(v, '$.c', 0), try_variant_insert(original, '$.c', 0),
+       try_variant_insert(v, '$.a', 0), try_variant_insert(original, '$.a', 0)
+FROM shredded_null_objects
+ORDER BY id;
+----
+1 NULL NULL NULL NULL
+2 NULL NULL NULL NULL
+3 {"c":0} {"c":0} {"a":0} {"a":0}
+4 {"a":null,"c":0} {"a":null,"c":0} NULL NULL
+5 {"a":1,"c":0} {"a":1,"c":0} NULL NULL
+6 {"b":2,"c":0} {"b":2,"c":0} {"a":0,"b":2} {"a":0,"b":2}
+7 {"a":null,"b":2,"c":0} {"a":null,"b":2,"c":0} NULL NULL
+
+query I??
+SELECT id, try_variant_insert(v, '$[1]', 0), try_variant_insert(original, '$[1]', 0)
+FROM shredded_null_lists
+ORDER BY id;
+----
+1 NULL NULL
+2 NULL NULL
+3 [null,0] [null,0]
+4 [null,0] [null,0]
+5 [1,0] [1,0]
+6 [1,0,null] [1,0,null]
+7 [null,0,2] [null,0,2]
+
+# Local validation policy: Arrow validates the whole input before traversal.
+statement error
+SELECT variant_insert(raw, '$[5]', 1) FROM variant_validation_inputs WHERE id = 2;
+
+statement error
+SELECT try_variant_insert(raw, '$[5]', 1) FROM variant_validation_inputs WHERE id = 2;
+
+query ?
+SELECT variant_insert(null_typed, '$.a', 1) FROM variant_validation_inputs WHERE id = 7;
+----
+NULL

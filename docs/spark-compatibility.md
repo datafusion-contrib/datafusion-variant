@@ -21,7 +21,7 @@ If you find a difference that is not listed here, please
 | Fractional JSON numbers become `DOUBLE`, where Spark keeps an exact decimal. Integers outside the `i64` range, such as `9223372036854775809`, lose precision. This also changes `schema_of_variant` and `schema_of_variant_agg`, for example `DOUBLE` instead of `DECIMAL(1,0)` for `1.0`. | **Arrow JSON parser:** numbers are read as `i64`, then `f64`. [Parser][arrow-json], [arrow-rs#11169](https://github.com/apache/arrow-rs/issues/11169), [`parse_json.slt`][t-parse-json], [`schema_of_variant.slt`][t-schema]. Schema merging itself matches Spark: [merge cases][t-schema-merge]. |
 | Duplicate object keys are accepted and the last value wins. Spark rejects them by default. | **Arrow JSON parser:** duplicates collapse while parsing. [`parse_json.slt`][t-parse-json]. |
 | `1 2` is rejected, where Spark reads the first value. `1e309` is rejected, where Spark reads Double infinity. `try_parse_json` returns NULL for both. | **Arrow JSON parser:** trailing input and numeric overflow are errors. [`parse_json.slt`][t-parse-json]. |
-| Spark's 16 MiB limit on a Variant value or its metadata is not enforced. | **Not implemented here.** Spark's builder enforces [`SIZE_LIMIT`][spark-util]. [`parse_json.slt`][t-parse-json]. |
+| Spark's 128 MiB limit on a Variant value or its metadata is not enforced. `variant_insert` and `try_variant_insert` only reject array indices past it, which would pad an array with more nulls than fit. | **Not implemented here.** Spark's builder enforces [`SIZE_LIMIT`][spark-util]. [`parse_json.slt`][t-parse-json]. |
 | Spark's settings for allowing duplicate keys and for legacy Unicode validation are not available. | **Crate API:** `parse_json` and `try_parse_json` take one argument. [`parse_json.slt`][t-parse-json]. |
 
 ## Field access and casts
@@ -62,8 +62,8 @@ except in the shredded cases below.
 | Reading a missing field from a shredded object as Variant returns Variant null instead of SQL NULL. Casting a shredded Variant null to a struct returns a struct of NULL fields instead of NULL. | **Arrow `variant_get`.** [arrow-rs#11191](https://github.com/apache/arrow-rs/issues/11191) and [arrow-rs#11301](https://github.com/apache/arrow-rs/issues/11301). [`variant_sql_type.slt`][t-variant-sql-type]. |
 | Some `variant_get` calls on shredded data, or on Variant columns stored as `Binary` or `LargeBinary`, fail because the result does not match the declared output type. | **Crate:** the declared return type does not always match what Arrow returns. [`variant_sql_type.slt`][t-variant-sql-type], [`is_variant_null.slt`][t-is-variant-null]. |
 | `is_valid_variant` rejects some bytes that Spark accepts. It checks metadata, UTF-8, key order and uniqueness, offsets, nesting, and date and time ranges. | **Arrow validation** is stricter than Spark, and this crate keeps Arrow's rules. [`is_valid_variant.slt`][t-is-valid]. |
-| `variant_explode`, `variant_delete`, `variant_array_append` and `try_variant_array_append` validate the whole input, so they reject malformed values that Spark never reads. | **Crate:** inputs are fully validated before they are traversed. [`variant_delete.slt`][t-delete], [`variant_array_append.slt`][t-array-append]. |
-| `variant_array_append` rejects an array of Variant values, which Spark appends as a nested array. | **DataFusion and Arrow.** `make_array` drops the element's Variant extension ([apache/datafusion#21982](https://github.com/apache/datafusion/issues/21982)), and Arrow cannot convert nested Variant fields ([arrow-rs#11942](https://github.com/apache/arrow-rs/issues/11942)). [`variant_array_append.slt`][t-array-append]. |
+| `variant_explode`, `variant_delete`, `variant_array_append`, `variant_insert` and their `try_` forms validate the whole input, so they reject malformed values that Spark never reads. | **Crate:** inputs are fully validated before they are traversed. [`variant_delete.slt`][t-delete], [`variant_array_append.slt`][t-array-append], [`variant_insert.slt`][t-insert]. |
+| `variant_array_append` and `variant_insert` reject an array of Variant values, which Spark writes as a nested array. | **DataFusion and Arrow.** `make_array` drops the element's Variant extension ([apache/datafusion#21982](https://github.com/apache/datafusion/issues/21982)), and Arrow cannot convert nested Variant fields ([arrow-rs#11942](https://github.com/apache/arrow-rs/issues/11942)). [`variant_array_append.slt`][t-array-append], [`variant_insert.slt`][t-insert]. |
 | Malformed shredded metadata can panic while a value is reconstructed. | **Arrow `unshred_variant`.** [arrow-rs#11069](https://github.com/apache/arrow-rs/issues/11069). |
 
 ## Beyond Spark 4.2
@@ -75,11 +75,10 @@ except in the shredded cases below.
   [`is_valid_variant.slt`][t-is-valid] rejects.
 - UUID values in Variant can be read, but SQL UUID values cannot be converted to
   Variant yet. [arrow-rs#11937](https://github.com/apache/arrow-rs/issues/11937).
-- `variant_delete`, `variant_array_append` and `try_variant_array_append` come
-  from Spark 4.3.
-- `variant_object_construct`, `variant_object_insert` and
-  `variant_list_construct` are this crate's own functions and are not in any
-  Spark release.
+- `variant_delete`, `variant_array_append`, `try_variant_array_append`,
+  `variant_insert` and `try_variant_insert` come from Spark 4.3.
+- `variant_object_construct` and `variant_list_construct` are this crate's own
+  functions and are not in any Spark release.
 - Errors use DataFusion and Arrow messages, not Spark error classes. The ported
   tests check the kind of error.
 - `typeof` and other general Spark functions are not provided.
@@ -109,4 +108,5 @@ fixes and their releases are tracked in
 [t-is-valid]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/is_valid_variant.slt
 [t-delete]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_delete.slt
 [t-array-append]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_array_append.slt
+[t-insert]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_insert.slt
 [t-variant-conversion]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_conversion.slt
