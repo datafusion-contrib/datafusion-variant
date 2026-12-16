@@ -69,4 +69,54 @@ ties deterministically. Q5 divides each positive epoch-microsecond endpoint by 1
 before subtracting, to count millisecond boundaries as ClickHouse's `dateDiff`
 does.
 
+## Running the write benchmarks
+
+The scripts under `benchmarks/jsonbench/write/` benchmark Parquet Variant
+writing (`COPY ... TO ... STORED AS PARQUET`) with Snappy compression and
+`max_row_group_size = 65536`, matching `load.sh`. Outputs are written to
+`data/jsonbench/write_bench/`.
+
+Only `from_json_unshredded.sql` and `from_json_shredded.sql` correspond to
+JSONBench's `load_time` (which ClickBench notes is not part of the original
+methodology). They read Bluesky file 1 (1M rows) via `load_bsky(1)` (edit the
+script to `load_bsky(1, 10)` to cover 10 files):
+
+```sh
+target/release/dfv -i 5 -f benchmarks/jsonbench/write/from_json_unshredded.sql
+target/release/dfv -i 5 -f benchmarks/jsonbench/write/from_json_shredded.sql
+```
+
+Compare output file sizes from the `from_json_*` runs (parallel table-to-table
+scans below reorder rows and affect `did` dictionary compression relative to
+`load.sh`'s `target_partitions = 1`):
+
+```sh
+du -sh data/jsonbench/write_bench/from_json_*.parquet
+```
+
+The remaining scripts are standalone `dfv` table-to-table write benchmarks
+(not part of JSONBench) that isolate Variant shredding and Parquet writing from
+gzip decompression and `try_parse_json`. They read every file converted by
+`load.sh` (10M rows by default; run `load.sh` with `NUM_FILES=1` to match the
+1M-row scope of `from_json_*`):
+
+```sh
+# Variant -> unshredded Parquet
+target/release/dfv -i 5 -f benchmarks/jsonbench/unshredded/create.sql \
+  -f benchmarks/jsonbench/write/unshredded.sql
+
+# Variant -> shredded Parquet (five JSONBench fields)
+target/release/dfv -i 5 -f benchmarks/jsonbench/unshredded/create.sql \
+  -f benchmarks/jsonbench/write/shredded.sql
+
+# Variant -> shredded Parquet with a sparse field (five JSONBench fields plus
+# commit.record.text, ~9% non-null, posts only)
+target/release/dfv -i 5 -f benchmarks/jsonbench/unshredded/create.sql \
+  -f benchmarks/jsonbench/write/shredded_sparse.sql
+
+# Re-shredding an already-shredded Variant table
+target/release/dfv -i 5 -f benchmarks/jsonbench/shredded/create.sql \
+  -f benchmarks/jsonbench/write/shredded.sql
+```
+
 Sources (Apache-2.0): [JSONBench data and queries](https://github.com/ClickHouse/JSONBench).
