@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+# Ported from Spark's variant-from-arrays-entries.sql, VariantExpressionSuite
+# "variant_from_arrays and variant_from_entries" and VariantEndToEndSuite
+# "variant_from_arrays and variant_from_entries - Codegen Support", at master
+# d402fbca304 (the functions are new in the unreleased Spark 4.4.0):
+# https://github.com/apache/spark/blob/d402fbca304a66815a443f9e95484dbe5878a1c2/sql/core/src/test/resources/sql-tests/inputs/variant/variant-from-arrays-entries.sql
+# https://github.com/apache/spark/blob/d402fbca304a66815a443f9e95484dbe5878a1c2/sql/core/src/test/resources/sql-tests/results/variant/variant-from-arrays-entries.sql.out
+# https://github.com/apache/spark/blob/d402fbca304a66815a443f9e95484dbe5878a1c2/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/variant/VariantExpressionSuite.scala
+# https://github.com/apache/spark/blob/d402fbca304a66815a443f9e95484dbe5878a1c2/sql/core/src/test/scala/org/apache/spark/sql/VariantEndToEndSuite.scala
+# Spark's `cast(... as string)` becomes `to_json`, `array(...)` becomes
+# `[...]`, and `struct<...>` casts use DataFusion's syntax. Errors are matched
+# by kind, not by Spark's error class.
+
+## variant_from_arrays (Spark SQL tests)
+
+# Basic object construction; keys are sorted in the resulting variant object.
+query T
+SELECT to_json(variant_from_arrays(['z', 'a'], [1, 2]));
+----
+{"a":2,"z":1}
+
+# Empty input produces an empty object.
+query T
+SELECT to_json(variant_from_arrays(CAST([] AS VARCHAR[]), CAST([] AS INT[])));
+----
+{}
+
+# Null values are kept as variant null.
+query T
+SELECT to_json(variant_from_arrays(['a', 'b'], [1, CAST(NULL AS INT)]));
+----
+{"a":1,"b":null}
+
+# Nested values are converted recursively.
+query T
+SELECT to_json(variant_from_arrays(['a'], [[1, 2, 3]]));
+----
+{"a":[1,2,3]}
+
+# A null array input produces null.
+query T
+SELECT to_json(variant_from_arrays(CAST(NULL AS VARCHAR[]), [1]));
+----
+NULL
+
+# A null key is rejected (NULL_MAP_KEY).
+statement error keys must not be NULL
+SELECT variant_from_arrays(['a', CAST(NULL AS VARCHAR)], [1, 2]);
+
+# Duplicate keys are rejected (VARIANT_DUPLICATE_KEY).
+statement error duplicate object key "a"
+SELECT variant_from_arrays(['a', 'a'], [1, 2]);
+
+# Mismatched array lengths are rejected (_LEGACY_ERROR_TEMP_2128).
+statement error must have the same length
+SELECT variant_from_arrays(['a', 'b'], [1]);
+
+# A non-string key type is rejected while planning.
+statement error keys must be an array of strings
+SELECT variant_from_arrays([1, 2], ['a', 'b']);
+
+# A value type that cannot be cast to variant is rejected while planning.
+statement error string map keys
+SELECT variant_from_arrays(['a'], [map([1], [2])]);
+
+## variant_from_entries (Spark SQL tests)
+
+# Basic object construction from key/value struct entries.
+query T
+SELECT to_json(variant_from_entries([named_struct('k', 'a', 'v', 1), named_struct('k', 'b', 'v', 2)]));
+----
+{"a":1,"b":2}
+
+# Empty input produces an empty object.
+query T
+SELECT to_json(variant_from_entries(CAST([] AS STRUCT<k VARCHAR, v INT>[])));
+----
+{}
+
+# Null values are kept as variant null.
+query T
+SELECT to_json(variant_from_entries([named_struct('k', 'a', 'v', CAST(NULL AS INT))]));
+----
+{"a":null}
+
+# A null entry makes the whole result null.
+query T
+SELECT to_json(variant_from_entries([named_struct('k', 'a', 'v', 1), CAST(NULL AS STRUCT<k VARCHAR, v INT>)]));
+----
+NULL
+
+# A null array input produces null.
+query T
+SELECT to_json(variant_from_entries(CAST(NULL AS STRUCT<k VARCHAR, v INT>[])));
+----
+NULL
+
+# A null key is rejected (NULL_MAP_KEY).
+statement error keys must not be NULL
+SELECT variant_from_entries([named_struct('k', CAST(NULL AS VARCHAR), 'v', 1)]);
+
+# Duplicate keys are rejected (VARIANT_DUPLICATE_KEY).
+statement error duplicate object key "a"
+SELECT variant_from_entries([named_struct('k', 'a', 'v', 1), named_struct('k', 'a', 'v', 2)]);
+
+# A non-array-of-pair-struct input is rejected while planning.
+statement error requires an array of \(string key, value\) structs
+SELECT variant_from_entries([1, 2]);
+
+# A struct with the wrong number of fields is rejected while planning.
+statement error requires an array of \(string key, value\) structs
+SELECT variant_from_entries([named_struct('k', 'a')]);
+
+# A non-string key type is rejected while planning.
+statement error requires an array of \(string key, value\) structs
+SELECT variant_from_entries([named_struct('k', 1, 'v', 'a')]);
+
+# A value type that cannot be cast to variant is rejected while planning.
+statement error string map keys
+SELECT variant_from_entries([named_struct('k', 'a', 'v', map([1], [2]))]);
+
+## VariantExpressionSuite cases not in the SQL tests
+
+query TT
+SELECT to_json(variant_from_arrays(['a'], [named_struct('i', 1)])),
+       to_json(variant_from_arrays([], []));
+----
+{"a":{"i":1}} {}
+
+# A null entry wins over a value that fails to convert in an earlier entry.
+# Spark's case uses a struct with two `x` fields, which Arrow converts without
+# error (arrow-rs#11948, below), so an out-of-range timestamp fails instead.
+statement error conversion failed
+SELECT variant_from_entries([named_struct('k', 'a', 'v', arrow_cast(9223372036854775807, 'Timestamp(Second, None)'))]);
+
+query T
+SELECT to_json(variant_from_entries([named_struct('k', 'a', 'v', arrow_cast(9223372036854775807, 'Timestamp(Second, None)')), NULL]));
+----
+NULL
+
+## VariantEndToEndSuite: column inputs
+
+statement ok
+CREATE TABLE from_inputs AS SELECT * FROM (VALUES
+  (1, ['a', 'b'], [1, 2], [named_struct('k', 'a', 'v', 1), named_struct('k', 'b', 'v', 2)]),
+  (2, NULL, [3], NULL),
+  (3, ['c'], NULL, [named_struct('k', 'c', 'v', 3), NULL]),
+  (4, ['d', 'e', 'f'], [4, NULL, 6], [named_struct('k', 'd', 'v', 4)]),
+  (5, [], [], [])
+) AS t(id, keys, vals, entries);
+
+query ITT
+SELECT id, to_json(variant_from_arrays(keys, vals)), to_json(variant_from_entries(entries))
+FROM from_inputs ORDER BY id;
+----
+1 {"a":1,"b":2} {"a":1,"b":2}
+2 NULL NULL
+3 NULL NULL
+4 {"d":4,"e":null,"f":6} {"d":4}
+5 {} {}
+
+# Inputs that start partway into their list buffers.
+query ITT
+SELECT id, to_json(variant_from_arrays(keys, vals)), to_json(variant_from_entries(entries))
+FROM (SELECT * FROM from_inputs ORDER BY id OFFSET 3);
+----
+4 {"d":4,"e":null,"f":6} {"d":4}
+5 {} {}
+
+## Local cases
+
+# Variant values are written as they are once the array keeps its Variant
+# type. Variant null and SQL NULL both become Variant null.
+query T
+SELECT to_json(variant_from_arrays(['a', 'b', 'c'],
+  CAST([parse_json('{"x":[true]}'), parse_json('null'), NULL] AS VARIANT[])));
+----
+{"a":{"x":[true]},"b":null,"c":null}
+
+query T
+SELECT to_json(variant_from_entries(CAST([named_struct('k', 'a', 'v', parse_json('[1]'))] AS STRUCT<k VARCHAR, v VARIANT>[])));
+----
+{"a":[1]}
+
+# Variant fields nested in struct values need Arrow support.
+statement error Nested VARIANT conversion
+SELECT variant_from_arrays(['a'], CAST([named_struct('x', parse_json('1'))] AS STRUCT<x VARIANT>[]));
+
+# TODO: DataFusion 56's `make_array` and `named_struct` drop the Variant type of
+# their inputs, so the values arrive as plain {metadata, value} structs and are
+# written as objects. Fixed on DataFusion main for DataFusion 57 by
+# apache/datafusion#27502 (`make_array`) and #28173 (`named_struct`):
+# https://github.com/apache/datafusion/issues/21982
+skipif DataFusion
+query T
+SELECT to_json(variant_from_arrays(['a'], [parse_json('1')]));
+----
+{"a":1}
+
+skipif DataFusion
+query T
+SELECT to_json(variant_from_entries([named_struct('k', 'a', 'v', parse_json('1'))]));
+----
+{"a":1}
+
+# TODO: Arrow's cast_to_variant drops NULL struct fields and keeps the last of
+# duplicate struct fields, where Spark keeps Variant null and rejects the key:
+# https://github.com/apache/arrow-rs/issues/11947
+# https://github.com/apache/arrow-rs/issues/11948
+skipif DataFusion
+query T
+SELECT to_json(variant_from_arrays(['a'], [named_struct('x', CAST(NULL AS INT))]));
+----
+{"a":{"x":null}}
+
+skipif DataFusion
+statement error duplicate
+SELECT variant_from_arrays(['a'], [named_struct('x', 1, 'x', 2)]);
+
+# Spark checks NULL keys before duplicate keys.
+statement error keys must not be NULL
+SELECT variant_from_arrays(['a', 'a', NULL], [1, 2, 3]);
+
+# Values of NULL rows are not converted, as in Spark.
+query T
+SELECT to_json(variant_from_arrays(CAST(NULL AS VARCHAR[]), [arrow_cast(9223372036854775807, 'Timestamp(Second, None)')]));
+----
+NULL
+
+# Untyped NULL arguments, other list and string types, and other field names.
+query TTTT
+SELECT to_json(variant_from_arrays(NULL, [1])),
+       to_json(variant_from_entries(NULL)),
+       to_json(variant_from_arrays(arrow_cast(['a', 'b'], 'FixedSizeList(2, Utf8View)'), arrow_cast([1, 2], 'LargeList(Int64)'))),
+       to_json(variant_from_entries([named_struct('key', arrow_cast('a', 'LargeUtf8'), 'value', map(['m'], [true]))]));
+----
+NULL NULL {"a":1,"b":2} {"a":{"m":true}}
+
+statement error requires array arguments
+SELECT variant_from_arrays('a', [1]);
+
+statement ok
+DROP TABLE from_inputs;

@@ -20,6 +20,8 @@ See [Getting started](getting-started.md) for setup and the [cookbook](cookbook/
 | [`try_variant_insert(v, path, value)`](#try_variant_insert) | Like `variant_insert`, but returns NULL when the field already exists or a path segment does not match the value it reaches. |
 | [`variant_array_append(v, path, value)`](#variant_array_append) | Appends a value to the array at a JSONPath. |
 | [`variant_delete(v, path1[, path2, ...])`](#variant_delete) | Deletes object fields or array elements at one or more JSONPaths, applied left to right. |
+| [`variant_from_arrays(keys, values)`](#variant_from_arrays) | Creates a Variant object from an array of keys and an array of values. |
+| [`variant_from_entries(entries)`](#variant_from_entries) | Creates a Variant object from an array of key/value structs. |
 | [`variant_get(value, path[, type])`](#variant_get) | Extracts the value at a path and optionally converts it to a SQL type. |
 | [`variant_insert(v, path, value)`](#variant_insert) | Inserts a value at a JSONPath. |
 
@@ -385,6 +387,48 @@ Deletes object fields or array elements at one or more JSONPaths, applied left t
 +-----------+
 | {"a":[3]} |
 +-----------+
+```
+
+## `variant_from_arrays`
+
+Creates a Variant object from an array of keys and an array of values. Keys must be non-null strings and must not repeat, and the two arrays must have the same length. NULL values become Variant null. Returns NULL if either array is NULL.
+
+| | |
+| --- | --- |
+| **Syntax** | `variant_from_arrays(keys, values)` |
+| **Arguments** | `keys`: Array of strings used as the object keys.<br>`values`: Array of values, with the same length as `keys`. Elements can be anything `to_variant_object` or `CAST(... AS VARIANT)` accepts, or Variant. |
+| **Related** | [`variant_from_entries`](#variant_from_entries), [`to_variant_object`](#to_variant_object) |
+
+**Example**
+
+```sql
+> SELECT variant_from_arrays(['a', 'b'], [1, 2]) AS v;
++---------------+
+| v             |
++---------------+
+| {"a":1,"b":2} |
++---------------+
+```
+
+## `variant_from_entries`
+
+Creates a Variant object from an array of key/value structs. Each struct has two fields: a string key and a value. Keys must be non-null and must not repeat. NULL values become Variant null. Returns NULL if the array or any of its entries is NULL.
+
+| | |
+| --- | --- |
+| **Syntax** | `variant_from_entries(entries)` |
+| **Arguments** | `entries`: Array of two-field structs. The first field is the key, and the second is a value that `to_variant_object` or `CAST(... AS VARIANT)` accepts, or Variant. |
+| **Related** | [`variant_from_arrays`](#variant_from_arrays), [`to_variant_object`](#to_variant_object) |
+
+**Example**
+
+```sql
+> SELECT variant_from_entries([named_struct('k', 'a', 'v', 1), named_struct('k', 'b', 'v', 2)]) AS v;
++---------------+
+| v             |
++---------------+
+| {"a":1,"b":2} |
++---------------+
 ```
 
 ## `variant_get`

@@ -43,20 +43,6 @@ pub fn _try_field_as_binary(field: &Field) -> Result<()> {
     Ok(())
 }
 
-pub fn try_parse_variant_scalar(scalar: &ScalarValue) -> Result<VariantArray> {
-    let v = match scalar {
-        ScalarValue::Struct(v) => v,
-        unsupported => {
-            return exec_err!(
-                "expected variant scalar value, got data type: {}",
-                unsupported.data_type()
-            );
-        }
-    };
-
-    VariantArray::try_new(v.as_ref()).map_err(Into::into)
-}
-
 pub fn try_parse_binary_columnar(array: &Arc<dyn Array>) -> Result<Vec<Option<&[u8]>>> {
     if let Some(binary_array) = array.as_binary_opt::<i32>() {
         return Ok(binary_array.into_iter().collect::<Vec<_>>());

@@ -44,7 +44,8 @@ conversion, so each limitation below applies to all of them.
 
 | Difference from Spark | Cause and evidence |
 | --- | --- |
-| `to_variant_object` drops fields whose value is NULL, where Spark keeps them as Variant null. Duplicate keys keep the last value, where Spark fails. | **Arrow `cast_to_variant`.** [arrow-rs#11947](https://github.com/apache/arrow-rs/issues/11947), [arrow-rs#11948](https://github.com/apache/arrow-rs/issues/11948), [conversion cases][t-conversions]. |
+| `to_variant_object`, and struct or map values passed to `variant_from_arrays` and `variant_from_entries`, drop fields whose value is NULL, where Spark keeps them as Variant null. Duplicate keys keep the last value, where Spark fails. | **Arrow `cast_to_variant`.** [arrow-rs#11947](https://github.com/apache/arrow-rs/issues/11947), [arrow-rs#11948](https://github.com/apache/arrow-rs/issues/11948), [conversion cases][t-conversions], [`variant_from_arrays_entries.slt`][t-from]. |
+| `variant_from_arrays(keys, [parse_json(...)])` and `variant_from_entries([named_struct('k', 'a', 'v', parse_json(...))])` write each Variant value as a `{"metadata":...,"value":...}` object. Cast the array to its type to keep the values, as in `CAST([parse_json(...)] AS VARIANT[])` or `CAST(... AS STRUCT<k VARCHAR, v VARIANT>[])`. | **DataFusion 56:** `make_array` and `named_struct` drop the Variant extension, so the function sees plain structs. Fixed for DataFusion 57 by [apache/datafusion#27502](https://github.com/apache/datafusion/pull/27502) and [apache/datafusion#28173](https://github.com/apache/datafusion/pull/28173). [apache/datafusion#21982](https://github.com/apache/datafusion/issues/21982), [`variant_from_arrays_entries.slt`][t-from]. |
 | Arrays and structs that contain Variant values cannot be converted to Variant. | **Arrow `cast_to_variant`** has no support for nested Variant fields, and DataFusion's `named_struct` drops their extension metadata. [arrow-rs#11942](https://github.com/apache/arrow-rs/issues/11942), [conversion cases][t-conversions]. |
 | `to_json(v, options)` ignores its second argument, including `timeZone`. Timestamps are not formatted in the session time zone. | **Crate and Arrow:** the options are not read, and Arrow's serializer has no time zone setting. [arrow-rs#11945](https://github.com/apache/arrow-rs/issues/11945), [conversion cases][t-conversions]. |
 | `to_json` accepts only Variant. Spark also serializes arrays, maps and structs. | **Crate:** registering the Variant `to_json` replaces any other function with that name. Convert other values with `to_variant_object` first. |
@@ -77,8 +78,8 @@ except in the shredded cases below.
   Variant yet. [arrow-rs#11937](https://github.com/apache/arrow-rs/issues/11937).
 - `variant_delete`, `variant_array_append`, `try_variant_array_append`,
   `variant_insert` and `try_variant_insert` come from Spark 4.3.
-- `variant_object_construct` is this crate's own function and is not in any
-  Spark release.
+- `variant_from_arrays` and `variant_from_entries` come from Spark's
+  unreleased 4.4.0 (master at `d402fbca`).
 - Errors use DataFusion and Arrow messages, not Spark error classes. The ported
   tests check the kind of error.
 - `typeof` and other general Spark functions are not provided.
@@ -109,4 +110,5 @@ fixes and their releases are tracked in
 [t-delete]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_delete.slt
 [t-array-append]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_array_append.slt
 [t-insert]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_insert.slt
+[t-from]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_from_arrays_entries.slt
 [t-variant-conversion]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_conversion.slt
