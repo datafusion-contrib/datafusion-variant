@@ -91,8 +91,10 @@ impl ScalarUDFImpl for VariantFromArraysUdf {
         {
             return plan_err!("{name} keys must be an array of strings");
         }
-        if let Some(value) = list_element(name, values)? {
-            validate_value(value)?;
+        if let Some(value) = list_element(name, values)?
+            && !is_variant(value)
+        {
+            validate_source(value, true)?;
         }
         Ok(Arc::new(
             variant_field(name).with_nullable(keys.is_nullable() || values.is_nullable()),
@@ -112,38 +114,15 @@ impl ScalarUDFImpl for VariantFromArraysUdf {
                     return Ok(new_null_array(return_type, keys.len()));
                 };
                 let live = |row| keys.is_valid(row) && values.is_valid(row);
-                let key_range = element_range(&keys);
-                let value_range = element_range(&values);
-                let key_strings = strings(keys.values(), key_range.clone())?;
-                let value_variants = variants(
+                build_objects(
+                    name,
+                    &keys,
+                    keys.values(),
+                    &values,
                     values.values(),
                     value_field,
-                    value_range.clone(),
-                    &values,
                     live,
-                )?;
-                let mut output = VariantArrayBuilder::new(keys.len());
-                for row in 0..keys.len() {
-                    if !live(row) {
-                        output.append_null();
-                        continue;
-                    }
-                    let row_keys = row_range(&keys, row, key_range.start);
-                    let row_values = row_range(&values, row, value_range.start);
-                    if row_keys.len() != row_values.len() {
-                        return exec_err!(
-                            "{name}: the keys and values arrays must have the same length"
-                        );
-                    }
-                    append_object(
-                        &mut output,
-                        name,
-                        &key_strings[row_keys],
-                        &value_variants,
-                        row_values.start,
-                    )?;
-                }
-                Ok(Arc::new(output.build().into_inner()))
+                )
             },
             vec![],
         )(&args.args)
@@ -219,8 +198,10 @@ impl ScalarUDFImpl for VariantFromEntriesUdf {
 
     fn return_field_from_args(&self, args: ReturnFieldArgs) -> Result<FieldRef> {
         let [entries] = take_function_args(self.name(), args.arg_fields)?;
-        if let Some(value) = self.value_field(entries)? {
-            validate_value(value)?;
+        if let Some(value) = self.value_field(entries)?
+            && !is_variant(value)
+        {
+            validate_source(value, true)?;
         }
         // A NULL entry also makes the result NULL.
         let nullable = entries.is_nullable()
@@ -245,32 +226,15 @@ impl ScalarUDFImpl for VariantFromEntriesUdf {
                     entries.is_valid(row)
                         && row_range(&entries, row, 0).all(|entry| structs.is_valid(entry))
                 };
-                let range = element_range(&entries);
-                let key_strings = strings(structs.column(0), range.clone())?;
-                let value_variants = variants(
+                build_objects(
+                    name,
+                    &entries,
+                    structs.column(0),
+                    &entries,
                     structs.column(1),
                     value_field,
-                    range.clone(),
-                    &entries,
                     live,
-                )?;
-                let mut output = VariantArrayBuilder::new(entries.len());
-                for row in 0..entries.len() {
-                    if !live(row) {
-                        output.append_null();
-                        continue;
-                    }
-                    let row_entries = row_range(&entries, row, range.start);
-                    let start = row_entries.start;
-                    append_object(
-                        &mut output,
-                        name,
-                        &key_strings[row_entries],
-                        &value_variants,
-                        start,
-                    )?;
-                }
-                Ok(Arc::new(output.build().into_inner()))
+                )
             },
             vec![],
         )(&args.args)
@@ -288,15 +252,6 @@ fn list_element<'a>(name: &str, field: &'a Field) -> Result<Option<&'a FieldRef>
     }
 }
 
-/// Spark accepts Variant values and anything `to_variant_object` converts.
-fn validate_value(field: &Field) -> Result<()> {
-    if is_variant(field) {
-        Ok(())
-    } else {
-        validate_source(field, true)
-    }
-}
-
 /// `array` as a `ListArray`, or `None` for an untyped NULL.
 fn as_list(array: &ArrayRef) -> Result<Option<ListArray>> {
     Ok(match array.data_type() {
@@ -309,6 +264,50 @@ fn as_list(array: &ArrayRef) -> Result<Option<ListArray>> {
         ),
         data_type => return exec_err!("expected an array, got {data_type}"),
     })
+}
+
+/// Builds one object per row from the keys and values that `key_lists` and
+/// `value_lists` select from `key_elements` and `value_elements`. Rows that
+/// are not `live` are NULL.
+fn build_objects(
+    name: &str,
+    key_lists: &ListArray,
+    key_elements: &ArrayRef,
+    value_lists: &ListArray,
+    value_elements: &ArrayRef,
+    value_field: &Field,
+    live: impl Fn(usize) -> bool + Copy,
+) -> Result<ArrayRef> {
+    let key_range = element_range(key_lists);
+    let value_range = element_range(value_lists);
+    let keys = strings(key_elements, key_range.clone())?;
+    let values = variants(
+        value_elements,
+        value_field,
+        value_range.clone(),
+        value_lists,
+        live,
+    )?;
+    let mut output = VariantArrayBuilder::new(key_lists.len());
+    for row in 0..key_lists.len() {
+        if !live(row) {
+            output.append_null();
+            continue;
+        }
+        let row_keys = row_range(key_lists, row, key_range.start);
+        let row_values = row_range(value_lists, row, value_range.start);
+        if row_keys.len() != row_values.len() {
+            return exec_err!("{name}: the keys and values arrays must have the same length");
+        }
+        append_object(
+            &mut output,
+            name,
+            &keys[row_keys],
+            &values,
+            row_values.start,
+        )?;
+    }
+    Ok(Arc::new(output.build().into_inner()))
 }
 
 /// The elements of `list` that its rows reference.

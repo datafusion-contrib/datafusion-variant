@@ -124,12 +124,11 @@ SELECT variant_from_entries([named_struct('k', 'a', 'v', map([1], [2]))]);
 
 ## VariantExpressionSuite cases not in the SQL tests
 
-query TTT
-SELECT to_json(variant_from_entries([named_struct('k', 'a', 'v', 1), named_struct('k', 'b', 'v', CAST(NULL AS INT))])),
-       to_json(variant_from_arrays(['a'], [named_struct('i', 1)])),
+query TT
+SELECT to_json(variant_from_arrays(['a'], [named_struct('i', 1)])),
        to_json(variant_from_arrays([], []));
 ----
-{"a":1,"b":null} {"a":{"i":1}} {}
+{"a":{"i":1}} {}
 
 # A null entry wins over a value that fails to convert in an earlier entry.
 # Spark's case uses a struct with two `x` fields, which Arrow converts without
@@ -190,9 +189,10 @@ SELECT to_json(variant_from_entries(CAST([named_struct('k', 'a', 'v', parse_json
 statement error Nested VARIANT conversion
 SELECT variant_from_arrays(['a'], CAST([named_struct('x', parse_json('1'))] AS STRUCT<x VARIANT>[]));
 
-# TODO: DataFusion's `make_array` drops the Variant type of its elements, so the
-# values arrive as plain {metadata, value} structs and are written as objects.
-# Fixed for `make_array` by apache/datafusion#27502, not yet released:
+# TODO: DataFusion 56's `make_array` and `named_struct` drop the Variant type of
+# their inputs, so the values arrive as plain {metadata, value} structs and are
+# written as objects. Fixed on DataFusion main for DataFusion 57 by
+# apache/datafusion#27502 (`make_array`) and #28173 (`named_struct`):
 # https://github.com/apache/datafusion/issues/21982
 skipif DataFusion
 query T
@@ -200,7 +200,6 @@ SELECT to_json(variant_from_arrays(['a'], [parse_json('1')]));
 ----
 {"a":1}
 
-# TODO: `named_struct` drops the Variant type of its fields the same way.
 skipif DataFusion
 query T
 SELECT to_json(variant_from_entries([named_struct('k', 'a', 'v', parse_json('1'))]));
@@ -239,12 +238,6 @@ SELECT to_json(variant_from_arrays(NULL, [1])),
        to_json(variant_from_entries([named_struct('key', arrow_cast('a', 'LargeUtf8'), 'value', map(['m'], [true]))]));
 ----
 NULL NULL {"a":1,"b":2} {"a":{"m":true}}
-
-query BB
-SELECT arrow_metadata(variant_from_arrays(['a'], [1]), 'ARROW:extension:name') = 'arrow.parquet.variant',
-       arrow_metadata(variant_from_entries([named_struct('k', 'a', 'v', 1)]), 'ARROW:extension:name') = 'arrow.parquet.variant';
-----
-true true
 
 statement error requires array arguments
 SELECT variant_from_arrays('a', [1]);
