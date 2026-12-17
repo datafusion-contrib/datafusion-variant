@@ -51,6 +51,7 @@ mod is_variant_null;
 mod parse_json;
 mod path_edit;
 mod schema_of_variant;
+mod shredded_access;
 mod to_json;
 mod variant_array_append;
 mod variant_conversion;
