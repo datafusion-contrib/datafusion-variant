@@ -57,10 +57,10 @@ mod variant_conversion;
 mod variant_delete;
 mod variant_display;
 mod variant_explode;
+mod variant_from_arrays_entries;
 mod variant_get;
 mod variant_get_rewrite;
 mod variant_insert;
-mod variant_object_construct;
 mod variant_path;
 mod variant_type;
 
@@ -75,10 +75,10 @@ pub use variant_array_append::*;
 pub use variant_conversion::*;
 pub use variant_delete::*;
 pub use variant_explode::*;
+pub use variant_from_arrays_entries::*;
 pub use variant_get::*;
 pub use variant_get_rewrite::*;
 pub use variant_insert::*;
-pub use variant_object_construct::*;
 pub use variant_type::*;
 
 use datafusion::error::Result;
@@ -91,8 +91,8 @@ use std::sync::Arc;
 ///
 /// This is the Spark 4.2 surface installed by [`register_spark`], plus
 /// `variant_delete`, `variant_array_append`, `try_variant_array_append`,
-/// `variant_insert` and `try_variant_insert` from Spark 4.3 and this crate's own
-/// functions.
+/// `variant_insert` and `try_variant_insert` from Spark 4.3, and
+/// `variant_from_arrays` and `variant_from_entries` from Spark's unreleased 4.4.
 ///
 /// JSON display applies to DataFusion's extension-aware formatters, including
 /// `DataFrame::show` and `DataFrame::to_string`.
@@ -115,7 +115,8 @@ pub fn register_all(ctx: &mut SessionContext) -> Result<()> {
         ScalarUDF::new_from_impl(TryVariantArrayAppendUdf::default()),
         ScalarUDF::new_from_impl(VariantInsertUdf::default()),
         ScalarUDF::new_from_impl(TryVariantInsertUdf::default()),
-        ScalarUDF::new_from_impl(VariantObjectConstruct::default()),
+        ScalarUDF::new_from_impl(VariantFromArraysUdf::default()),
+        ScalarUDF::new_from_impl(VariantFromEntriesUdf::default()),
     ] {
         ctx.register_udf(Arc::new(udf))?;
     }
