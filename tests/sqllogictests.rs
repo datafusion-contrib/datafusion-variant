@@ -17,7 +17,9 @@ use parquet_variant::{EMPTY_VARIANT_METADATA_BYTES, Uuid, Variant, VariantBuilde
 use parquet_variant_compute::{
     VariantArray, VariantArrayBuilder, VariantType, json_to_variant, shred_variant,
 };
-use sqllogictest::{AsyncDB, DBOutput, strict_column_validator};
+use sqllogictest::{
+    AsyncDB, DBOutput, default_normalizer, default_validator, strict_column_validator,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -172,9 +174,22 @@ fn register_variant_validation_fixture(ctx: &SessionContext) -> datafusion::erro
     Ok(())
 }
 
+fn is_env_truthy(name: &str) -> bool {
+    std::env::var_os(name)
+        .and_then(|value| value.into_string().ok())
+        .is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+}
+
 #[tokio::test]
 async fn run_sqllogictests() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::init();
+
+    let complete = is_env_truthy("SLT_COMPLETE");
 
     let test_files_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("./tests/test_files");
 
@@ -331,8 +346,21 @@ async fn run_sqllogictests() -> Result<(), Box<dyn std::error::Error>> {
         let mut runner =
             sqllogictest::Runner::new(|| async { Ok(TestDatabase { ctx: ctx.clone() }) });
 
-        runner.with_column_validator(strict_column_validator);
-        runner.run_file_async(test_file).await?;
+        if complete {
+            runner
+                .update_test_file(
+                    test_file,
+                    " ",
+                    default_validator,
+                    default_normalizer,
+                    strict_column_validator,
+                )
+                .await
+                .map_err(|e| format!("Error completing {}: {e}", relative_path.display()))?;
+        } else {
+            runner.with_column_validator(strict_column_validator);
+            runner.run_file_async(test_file).await?;
+        }
     }
 
     Ok(())

@@ -26,6 +26,13 @@ cargo run --bin generate_function_docs
 For Spark compatibility changes, reference the upstream behavior and add
 regression coverage in the [SQL tests][sql-tests].
 
+To auto-update expected output in `.slt` files in place (similar to
+DataFusion's `--complete` mode), run:
+
+```sh
+SLT_COMPLETE=1 cargo test --test sqllogictests
+```
+
 The [issue tracker][issue-tracker]
 contains individual tasks and discussions. Overall direction is tracked
 in [#69][roadmap].
