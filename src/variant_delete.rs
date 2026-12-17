@@ -19,7 +19,7 @@ use parquet_variant_compute::VariantValueArrayBuilder;
 
 use crate::path_edit::{EditOutcome, PathEdit, edit_at_path};
 use crate::shared::{
-    ValidatedVariants, try_field_as_variant_array, try_parse_string_columnar,
+    ValidatedVariants, try_field_as_variant_or_null, try_parse_string_columnar,
     try_parse_string_scalar,
 };
 use crate::variant_type::variant_field;
@@ -79,9 +79,7 @@ impl ScalarUDFImpl for VariantDeleteUdf {
         if paths.is_empty() {
             return exec_err!("variant_delete requires at least one path");
         }
-        if input.data_type() != &DataType::Null {
-            try_field_as_variant_array(input)?;
-        }
+        try_field_as_variant_or_null(input)?;
         for path in paths {
             if !matches!(
                 path.data_type(),

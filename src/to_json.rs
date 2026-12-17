@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use arrow::array::StringViewArray;
+use arrow::array::{StringViewArray, new_null_array};
 use arrow_schema::DataType;
 use datafusion::{
     common::{exec_datafusion_err, exec_err},
@@ -19,7 +19,7 @@ use datafusion_macros::user_doc;
 use parquet_variant_compute::{VariantArray, variant_to_json};
 use parquet_variant_json::VariantToJson;
 
-use crate::shared::try_field_as_variant_array;
+use crate::shared::try_field_as_variant_or_null;
 
 /// Serializes a Variant value as JSON, preserving SQL NULL.
 #[user_doc(
@@ -90,7 +90,7 @@ impl ScalarUDFImpl for VariantToJsonUdf {
             .first()
             .ok_or_else(|| exec_datafusion_err!("empty argument, expected 1 argument"))?;
 
-        try_field_as_variant_array(field.as_ref())?;
+        try_field_as_variant_or_null(field.as_ref())?;
 
         // TODO: Parse and validate the optional options map instead of ignoring it.
         // Spark's Variant serializer uses its timeZone option when formatting timestamps.
@@ -103,6 +103,9 @@ impl ScalarUDFImpl for VariantToJsonUdf {
             .ok_or_else(|| exec_datafusion_err!("empty argument, expected 1 argument"))?;
 
         let out = match arg {
+            ColumnarValue::Scalar(ScalarValue::Null) => {
+                ColumnarValue::Scalar(ScalarValue::Utf8View(None))
+            }
             ColumnarValue::Scalar(scalar) => {
                 let ScalarValue::Struct(variant_array) = scalar else {
                     return exec_err!("Unsupported data type: {}", scalar.data_type());
@@ -116,6 +119,9 @@ impl ScalarUDFImpl for VariantToJsonUdf {
                 };
 
                 ColumnarValue::Scalar(ScalarValue::Utf8View(json))
+            }
+            ColumnarValue::Array(input) if input.data_type() == &DataType::Null => {
+                ColumnarValue::Array(new_null_array(&DataType::Utf8View, input.len()))
             }
             ColumnarValue::Array(input) => {
                 let json = variant_to_json(input)?;

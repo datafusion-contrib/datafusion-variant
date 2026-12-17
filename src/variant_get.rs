@@ -25,7 +25,7 @@ use parquet_variant::VariantPath;
 use parquet_variant_compute::{GetOptions, VariantType, variant_get};
 
 use crate::shared::{
-    try_field_as_variant_array, try_parse_string_columnar, try_parse_string_scalar,
+    try_field_as_variant_or_null, try_parse_string_columnar, try_parse_string_scalar,
 };
 use crate::sql_type::SqlTypeConfig;
 use crate::variant_path::{colon_text, concat_variant_paths, parse_variant_path};
@@ -84,14 +84,14 @@ fn invoke_variant_get(
         .first()
         .ok_or_else(|| exec_datafusion_err!("expected argument field"))?;
 
-    try_field_as_variant_array(variant_field.as_ref())?;
+    try_field_as_variant_or_null(variant_field.as_ref())?;
 
     // Type hints are resolved during planning. Both explicit casts and string
     // hints use this same field; execution never reparses a type name.
     // Request the planned Variant output explicitly too, so Arrow can produce
     // its canonical storage schema instead of retaining shredded child types.
     let type_field = Some(Arc::clone(&args.return_field));
-    // A SQL NULL path returns SQL NULL, as in Spark.
+    // A SQL NULL path or untyped NULL Variant returns SQL NULL, as in Spark.
     let null_rows = |len| new_null_array(args.return_field.data_type(), len);
 
     let out = match (variant_arg, variant_path) {
@@ -100,37 +100,41 @@ fn invoke_variant_get(
                 return Ok(ColumnarValue::Array(null_rows(variant_array.len())));
             };
 
+            let parsed_path = parse_variant_path(variant_path, true)?;
+            if variant_array.data_type() == &DataType::Null {
+                return Ok(ColumnarValue::Array(null_rows(variant_array.len())));
+            }
+
             let res = variant_get(
                 variant_array,
-                build_get_options(
-                    parse_variant_path(variant_path, true)?,
-                    &type_field,
-                    &cast_options,
-                ),
+                build_get_options(parsed_path, &type_field, &cast_options),
             )?;
 
             ColumnarValue::Array(res)
         }
         (ColumnarValue::Scalar(scalar_variant), ColumnarValue::Scalar(variant_path)) => {
-            let ScalarValue::Struct(variant_array) = scalar_variant else {
-                return exec_err!("expected struct array");
-            };
-
-            let variant_array = Arc::clone(variant_array) as ArrayRef;
-
             let Some(variant_path) = try_parse_string_scalar(variant_path)? else {
                 return Ok(ColumnarValue::Scalar(ScalarValue::try_new_null(
                     args.return_field.data_type(),
                 )?));
             };
 
+            let parsed_path = parse_variant_path(variant_path, true)?;
+            if matches!(scalar_variant, ScalarValue::Null) {
+                return Ok(ColumnarValue::Scalar(ScalarValue::try_new_null(
+                    args.return_field.data_type(),
+                )?));
+            }
+
+            let ScalarValue::Struct(variant_array) = scalar_variant else {
+                return exec_err!("expected struct array");
+            };
+
+            let variant_array = Arc::clone(variant_array) as ArrayRef;
+
             let res = variant_get(
                 &variant_array,
-                build_get_options(
-                    parse_variant_path(variant_path, true)?,
-                    &type_field,
-                    &cast_options,
-                ),
+                build_get_options(parsed_path, &type_field, &cast_options),
             )?;
 
             let scalar = ScalarValue::try_from_array(res.as_ref(), 0)?;
@@ -146,6 +150,13 @@ fn invoke_variant_get(
                 return Ok(ColumnarValue::Array(arrow::array::new_empty_array(
                     args.return_field.data_type(),
                 )));
+            }
+
+            if variant_array.data_type() == &DataType::Null {
+                for path in variant_paths.into_iter().flatten() {
+                    parse_variant_path(path, true)?;
+                }
+                return Ok(ColumnarValue::Array(null_rows(variant_array.len())));
             }
 
             let mut out = Vec::with_capacity(variant_array.len());
@@ -170,17 +181,25 @@ fn invoke_variant_get(
             ColumnarValue::Array(concat(&out_refs)?)
         }
         (ColumnarValue::Scalar(scalar_variant), ColumnarValue::Array(variant_paths)) => {
-            let ScalarValue::Struct(variant_array) = scalar_variant else {
-                return exec_err!("expected struct array");
-            };
-
-            let variant_array = Arc::clone(variant_array) as ArrayRef;
             let variant_paths = try_parse_string_columnar(variant_paths)?;
             if variant_paths.is_empty() {
                 return Ok(ColumnarValue::Array(arrow::array::new_empty_array(
                     args.return_field.data_type(),
                 )));
             }
+
+            if matches!(scalar_variant, ScalarValue::Null) {
+                for path in variant_paths.iter().flatten() {
+                    parse_variant_path(path, true)?;
+                }
+                return Ok(ColumnarValue::Array(null_rows(variant_paths.len())));
+            }
+
+            let ScalarValue::Struct(variant_array) = scalar_variant else {
+                return exec_err!("expected struct array");
+            };
+
+            let variant_array = Arc::clone(variant_array) as ArrayRef;
 
             let mut out = Vec::with_capacity(variant_paths.len());
 
