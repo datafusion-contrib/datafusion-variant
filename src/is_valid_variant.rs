@@ -18,7 +18,7 @@ use datafusion_macros::user_doc;
 use parquet_variant::Variant;
 use parquet_variant_compute::{VariantArray, unshred_variant};
 
-use crate::shared::try_field_as_variant_array;
+use crate::shared::try_field_as_variant_or_null;
 
 /// Validates Variant values, preserving SQL NULL and returning false for malformed bytes.
 ///
@@ -122,9 +122,7 @@ impl ScalarUDFImpl for IsValidVariantUdf {
 
     fn return_field_from_args(&self, args: ReturnFieldArgs) -> Result<Arc<Field>> {
         let [field] = take_function_args(self.name(), args.arg_fields)?;
-        if field.data_type() != &DataType::Null {
-            try_field_as_variant_array(field)?;
-        }
+        try_field_as_variant_or_null(field)?;
         Ok(Arc::new(Field::new(
             self.name(),
             DataType::Boolean,
@@ -135,9 +133,7 @@ impl ScalarUDFImpl for IsValidVariantUdf {
     fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
         let [field] = take_function_args(self.name(), &args.arg_fields)?;
         let [arg] = take_function_args(self.name(), &args.args)?;
-        if field.data_type() != &DataType::Null {
-            try_field_as_variant_array(field)?;
-        }
+        try_field_as_variant_or_null(field)?;
         let array = arg.to_array(1)?;
         let result = if array.data_type() == &DataType::Null {
             BooleanArray::new_null(array.len())

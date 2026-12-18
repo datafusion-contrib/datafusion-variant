@@ -19,7 +19,7 @@ use parquet_variant::{
 use parquet_variant_compute::VariantArrayBuilder;
 
 use crate::shared::{
-    ValidatedVariants, try_field_as_variant_array, try_parse_string_columnar,
+    ValidatedVariants, try_field_as_variant_or_null, try_parse_string_columnar,
     try_parse_string_scalar,
 };
 use crate::variant_conversion::{convert_to_variant, validate_source};
@@ -222,9 +222,7 @@ pub(crate) fn return_field_for_value_edit(
     safe: bool,
 ) -> Result<FieldRef> {
     let [input, path, value] = take_function_args(name, args.arg_fields)?;
-    if input.data_type() != &DataType::Null {
-        try_field_as_variant_array(input)?;
-    }
+    try_field_as_variant_or_null(input)?;
     if !(path.data_type().is_string() || path.data_type() == &DataType::Null) {
         return plan_err!("{name} path must be a string");
     }

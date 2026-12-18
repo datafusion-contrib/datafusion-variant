@@ -34,6 +34,17 @@ pub fn try_field_as_variant_array(field: &Field) -> Result<()> {
     )
 }
 
+/// Checks that `field` is a Variant or an untyped SQL `NULL` (`DataType::Null`).
+///
+/// Typed `NULL`s of unrelated SQL types (such as `CAST(NULL AS INT)`) are still
+/// rejected, matching Spark's implicit `NULL` coercion rules.
+pub fn try_field_as_variant_or_null(field: &Field) -> Result<()> {
+    if field.data_type() == &DataType::Null {
+        return Ok(());
+    }
+    try_field_as_variant_array(field)
+}
+
 pub fn _try_field_as_binary(field: &Field) -> Result<()> {
     match field.data_type() {
         DataType::Binary | DataType::BinaryView | DataType::LargeBinary => {}
@@ -252,5 +263,12 @@ mod tests {
         let metadata_only = Fields::from(vec![Field::new("metadata", DataType::BinaryView, false)]);
         try_field_as_variant_array(&tagged_as_variant(DataType::Struct(metadata_only)))
             .unwrap_err();
+    }
+
+    #[test]
+    fn variant_or_null_accepts_untyped_null_only() {
+        try_field_as_variant_or_null(&variant_field("v")).unwrap();
+        try_field_as_variant_or_null(&Field::new("v", DataType::Null, true)).unwrap();
+        try_field_as_variant_or_null(&Field::new("v", DataType::Int32, true)).unwrap_err();
     }
 }
