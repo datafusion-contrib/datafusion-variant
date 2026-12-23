@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use arrow::array::{StringViewArray, new_null_array};
+use arrow::array::StringViewArray;
 use arrow_schema::DataType;
 use datafusion::{
     common::{exec_datafusion_err, exec_err},
@@ -92,6 +92,10 @@ impl ScalarUDFImpl for VariantToJsonUdf {
 
         try_field_as_variant_or_null(field.as_ref())?;
 
+        if field.data_type() == &DataType::Null {
+            return Ok(ColumnarValue::Scalar(ScalarValue::Utf8View(None)));
+        }
+
         // TODO: Parse and validate the optional options map instead of ignoring it.
         // Spark's Variant serializer uses its timeZone option when formatting timestamps.
         // First add time-zone options to Arrow's VariantToJson scalar serializer and
@@ -103,9 +107,6 @@ impl ScalarUDFImpl for VariantToJsonUdf {
             .ok_or_else(|| exec_datafusion_err!("empty argument, expected 1 argument"))?;
 
         let out = match arg {
-            ColumnarValue::Scalar(ScalarValue::Null) => {
-                ColumnarValue::Scalar(ScalarValue::Utf8View(None))
-            }
             ColumnarValue::Scalar(scalar) => {
                 let ScalarValue::Struct(variant_array) = scalar else {
                     return exec_err!("Unsupported data type: {}", scalar.data_type());
@@ -119,9 +120,6 @@ impl ScalarUDFImpl for VariantToJsonUdf {
                 };
 
                 ColumnarValue::Scalar(ScalarValue::Utf8View(json))
-            }
-            ColumnarValue::Array(input) if input.data_type() == &DataType::Null => {
-                ColumnarValue::Array(new_null_array(&DataType::Utf8View, input.len()))
             }
             ColumnarValue::Array(input) => {
                 let json = variant_to_json(input)?;
@@ -206,5 +204,24 @@ mod tests {
 
         let json: Value = serde_json::from_str(j.as_str()).unwrap();
         assert_eq!(json, expected_json);
+    }
+
+    #[test]
+    fn test_to_json_udf_empty_null_array() {
+        use arrow::array::NullArray;
+
+        let udf = VariantToJsonUdf::default();
+        let args = ScalarFunctionArgs {
+            args: vec![ColumnarValue::Array(Arc::new(NullArray::new(0)))],
+            return_field: Arc::new(Field::new("result", DataType::Utf8View, true)),
+            arg_fields: vec![Arc::new(Field::new("input", DataType::Null, true))],
+            number_rows: 0,
+            config_options: Default::default(),
+        };
+
+        let result = udf.invoke_with_args(args).unwrap();
+        let array = result.into_array(0).unwrap();
+        assert_eq!(array.len(), 0);
+        assert_eq!(array.data_type(), &DataType::Utf8View);
     }
 }

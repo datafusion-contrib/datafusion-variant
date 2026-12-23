@@ -212,23 +212,32 @@ ORDER BY id;
 NULL NULL
 NULL NULL
 
-# Invalid path syntax is still rejected on untyped NULL Variant input.
-statement error
-SELECT variant_get(NULL, 'invalid', 'int');
+# Like Spark, the path is not checked for untyped NULL input.
+query III
+SELECT
+  variant_get(NULL, 'invalid', 'int'),
+  try_variant_get(NULL, 'invalid', 'int'),
+  variant_get(NULL, NULL, 'int');
+----
+NULL NULL NULL
 
-statement error
-SELECT try_variant_get(NULL, 'invalid', 'int');
-
-statement error
+query I
 SELECT variant_get(NULL, p, 'int')
 FROM (VALUES ('$.a'), ('invalid')) t(p);
-
-# Empty (0-row) NullType batch preserves the planned return types.
-query IT
-SELECT variant_get(v, '$.a', 'int'), to_json(v)
-FROM (VALUES (NULL)) t(v)
-WHERE false;
 ----
+NULL
+NULL
+
+# Untyped NULL path on a valid Variant also returns NULL, matching Spark.
+query ?I?I
+SELECT
+  variant_get(parse_json('{"a":1}'), NULL),
+  variant_get(parse_json('{"a":1}'), NULL, 'int'),
+  try_variant_get(parse_json('{"a":1}'), p),
+  try_variant_get(parse_json('{"a":1}'), p, 'int')
+FROM (VALUES (NULL)) t(p);
+----
+NULL NULL NULL NULL
 
 # Colon shorthand and 2-arg to_json on untyped NULL.
 query ?IIT
@@ -241,6 +250,16 @@ FROM (VALUES (NULL)) t(v);
 ----
 NULL NULL NULL NULL
 
+# Non-string path types are still rejected when the Variant input is untyped NULL, matching Spark.
+statement error expected string path argument
+SELECT variant_get(NULL, 123, 'int');
+
+statement error expected string path argument
+SELECT variant_get(NULL, [1, 2], 'int');
+
+statement error expected string path argument
+SELECT variant_get(NULL, CAST(NULL AS INT), 'int');
+
 # Typed NULLs of unrelated SQL types are still rejected, matching Spark.
 statement error field does not have extension type VariantType
 SELECT variant_get(CAST(NULL AS INT), '$.a', 'int');
@@ -249,4 +268,10 @@ statement error field does not have extension type VariantType
 SELECT try_variant_get(CAST(NULL AS INT), '$.a', 'int');
 
 statement error field does not have extension type VariantType
+SELECT variant_get(CAST(NULL AS INT), NULL, 'int');
+
+statement error field does not have extension type VariantType
 SELECT to_json(CAST(NULL AS INT));
+
+statement error field does not have extension type VariantType
+SELECT to_json(v) FROM (VALUES (CAST(NULL AS INT))) t(v);

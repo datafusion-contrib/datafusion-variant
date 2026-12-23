@@ -12,10 +12,12 @@ use datafusion::common::exec_datafusion_err;
 use datafusion::error::Result;
 use datafusion::{common::exec_err, scalar::ScalarValue};
 use parquet_variant::Variant;
-use parquet_variant_compute::{VariantArray, VariantType, unshred_variant};
+use parquet_variant_compute::{VariantArray, unshred_variant};
+
+use crate::variant_type::is_variant;
 
 #[cfg(test)]
-use parquet_variant_compute::VariantArrayBuilder;
+use parquet_variant_compute::{VariantArrayBuilder, VariantType};
 
 #[cfg(test)]
 use parquet_variant_json::JsonToVariant;
@@ -23,26 +25,14 @@ use parquet_variant_json::JsonToVariant;
 #[cfg(test)]
 use crate::variant_type::variant_field;
 
-/// Checks that `field` is a Variant: it has the Variant extension type and a
-/// valid storage schema (a struct with `metadata` and `value` or `typed_value`).
+/// Checks that `field` is a Variant or an untyped SQL `NULL`.
 ///
-/// The shredded `typed_value` schema is checked by `VariantArray::try_new`.
-pub fn try_field_as_variant_array(field: &Field) -> Result<()> {
+/// Like Spark, a `NULL` of another SQL type is rejected.
+pub fn try_field_as_variant_or_null(field: &Field) -> Result<()> {
     ensure(
-        field.has_valid_extension_type::<VariantType>(),
+        field.data_type() == &DataType::Null || is_variant(field),
         "field does not have extension type VariantType",
     )
-}
-
-/// Checks that `field` is a Variant or an untyped SQL `NULL` (`DataType::Null`).
-///
-/// Typed `NULL`s of unrelated SQL types (such as `CAST(NULL AS INT)`) are still
-/// rejected, matching Spark's implicit `NULL` coercion rules.
-pub fn try_field_as_variant_or_null(field: &Field) -> Result<()> {
-    if field.data_type() == &DataType::Null {
-        return Ok(());
-    }
-    try_field_as_variant_array(field)
 }
 
 pub fn _try_field_as_binary(field: &Field) -> Result<()> {
@@ -252,23 +242,18 @@ mod tests {
 
     #[test]
     fn variant_field_requires_valid_storage() {
-        try_field_as_variant_array(&variant_field("v")).unwrap();
-
-        let untagged = Field::new("v", variant_field("v").data_type().clone(), true);
-        try_field_as_variant_array(&untagged).unwrap_err();
-
-        let empty_struct = tagged_as_variant(DataType::Struct(Fields::empty()));
-        try_field_as_variant_array(&empty_struct).unwrap_err();
-
-        let metadata_only = Fields::from(vec![Field::new("metadata", DataType::BinaryView, false)]);
-        try_field_as_variant_array(&tagged_as_variant(DataType::Struct(metadata_only)))
-            .unwrap_err();
-    }
-
-    #[test]
-    fn variant_or_null_accepts_untyped_null_only() {
         try_field_as_variant_or_null(&variant_field("v")).unwrap();
         try_field_as_variant_or_null(&Field::new("v", DataType::Null, true)).unwrap();
         try_field_as_variant_or_null(&Field::new("v", DataType::Int32, true)).unwrap_err();
+
+        let untagged = Field::new("v", variant_field("v").data_type().clone(), true);
+        try_field_as_variant_or_null(&untagged).unwrap_err();
+
+        let empty_struct = tagged_as_variant(DataType::Struct(Fields::empty()));
+        try_field_as_variant_or_null(&empty_struct).unwrap_err();
+
+        let metadata_only = Fields::from(vec![Field::new("metadata", DataType::BinaryView, false)]);
+        try_field_as_variant_or_null(&tagged_as_variant(DataType::Struct(metadata_only)))
+            .unwrap_err();
     }
 }
