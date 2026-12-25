@@ -16,7 +16,7 @@ use datafusion::{
 };
 use datafusion_doc::Documentation;
 use datafusion_macros::user_doc;
-use parquet_variant_compute::{VariantArray, variant_to_json};
+use parquet_variant_compute::{VariantArray, unshred_variant, variant_to_json};
 use parquet_variant_json::VariantToJson;
 
 use crate::shared::try_field_as_variant_array;
@@ -108,7 +108,7 @@ impl ScalarUDFImpl for VariantToJsonUdf {
                     return exec_err!("Unsupported data type: {}", scalar.data_type());
                 };
 
-                let variant_array = VariantArray::try_new(variant_array.as_ref())?;
+                let variant_array = unshredded(VariantArray::try_new(variant_array.as_ref())?)?;
                 let json = if variant_array.is_null(0) {
                     None
                 } else {
@@ -129,9 +129,42 @@ impl ScalarUDFImpl for VariantToJsonUdf {
     }
 }
 
+/// Reconstruct a shredded scalar before serializing it. The batch kernel
+/// reads shredded values itself since arrow-rs 60.3, but
+/// `VariantArray::value` still cannot materialize a nested `typed_value`,
+/// so a scalar with a nested typed value is unshredded first. Primitive
+/// typed values are read directly.
+fn unshredded(array: VariantArray) -> Result<VariantArray> {
+    if array
+        .typed_value_column()
+        .is_some_and(|typed| is_nested(typed.data_type()))
+    {
+        Ok(unshred_variant(&array)?)
+    } else {
+        Ok(array)
+    }
+}
+
+fn is_nested(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Struct(_)
+        | DataType::List(_)
+        | DataType::LargeList(_)
+        | DataType::FixedSizeList(_, _)
+        | DataType::ListView(_)
+        | DataType::LargeListView(_)
+        | DataType::Map(_, _)
+        | DataType::Union(_, _) => true,
+        DataType::Dictionary(_, value_type) => is_nested(value_type),
+        DataType::RunEndEncoded(_, value_field) => is_nested(value_field.data_type()),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use arrow_schema::Field;
+    use arrow_schema::{DataType, Field, Fields};
+    use parquet_variant_compute::shred_variant;
     use serde_json::Value;
 
     use crate::shared::build_variant_array_from_json;
@@ -200,5 +233,48 @@ mod tests {
 
         let json: Value = serde_json::from_str(j.as_str()).unwrap();
         assert_eq!(json, expected_json);
+    }
+    fn shredded_input() -> VariantArray {
+        let input = build_variant_array_from_json(&serde_json::json!({"x": 1, "y": "a"}));
+        // Shred only x so y stays in the residual value column.
+        let target = DataType::Struct(Fields::from(vec![Field::new("x", DataType::Int64, true)]));
+        shred_variant(&input, &target).unwrap()
+    }
+
+    fn invoke(arg: ColumnarValue) -> ColumnarValue {
+        let udf = VariantToJsonUdf::default();
+        let args = ScalarFunctionArgs {
+            args: vec![arg],
+            return_field: Arc::new(Field::new("result", DataType::Utf8View, true)),
+            arg_fields: vec![Arc::new(variant_field("input"))],
+            number_rows: Default::default(),
+            config_options: Default::default(),
+        };
+        udf.invoke_with_args(args).unwrap()
+    }
+
+    #[test]
+    fn test_to_json_shredded_scalar() {
+        let input = ScalarValue::Struct(Arc::new(shredded_input().into_inner()));
+        let ColumnarValue::Scalar(ScalarValue::Utf8View(Some(json))) =
+            invoke(ColumnarValue::Scalar(input))
+        else {
+            panic!("expected valid json string")
+        };
+        let json: Value = serde_json::from_str(json.as_str()).unwrap();
+        assert_eq!(json, serde_json::json!({"x": 1, "y": "a"}));
+    }
+
+    #[test]
+    fn test_to_json_shredded_scalar_primitive() {
+        let input = build_variant_array_from_json(&serde_json::json!(1));
+        let shredded = shred_variant(&input, &DataType::Int64).unwrap();
+        let input = ScalarValue::Struct(Arc::new(shredded.into_inner()));
+        let ColumnarValue::Scalar(ScalarValue::Utf8View(Some(json))) =
+            invoke(ColumnarValue::Scalar(input))
+        else {
+            panic!("expected valid json string")
+        };
+        assert_eq!(json.as_str(), "1");
     }
 }
