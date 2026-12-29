@@ -23,10 +23,10 @@ datafusion = { workspace = true }
 datafusion-doc = { workspace = true }
 datafusion-macros = { workspace = true }
 arrow = { workspace = true }
-arrow-schema = "60.2"
-parquet-variant-compute = "60.2"
-parquet-variant-json = "60.2"
-parquet-variant = "60.2"
+arrow-schema = "60.3"
+parquet-variant-compute = "60.3"
+parquet-variant-json = "60.3"
+parquet-variant = "60.3"
 # Serialize the shared SQL schema AST for aggregate partial states.
 sqlparser = { version = "0.63", default-features = false, features = ["serde"] }
 serde_json = { version = "1.0.145", features = ["unbounded_depth"] }
@@ -41,7 +41,7 @@ tempfile = { workspace = true }
 criterion = { version = "0.8", default-features = false }
 mimalloc = { workspace = true }
 anyhow = "1.0.100"
-arrow-cast = "60.2"
+arrow-cast = "60.3"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 datafusion-sqllogictest = { workspace = true }
 sqllogictest = "0.29"
@@ -73,13 +73,13 @@ default-members = [".", "dfv"]
 rust-version = "1.95.0"
 
 [workspace.dependencies]
-datafusion = "56"
-datafusion-cli = "56"
-datafusion-doc = "56"
-datafusion-macros = "56"
-datafusion-sqllogictest = "56"
-arrow = "60.2"
-parquet = { version = "60.2", features = ["variant_experimental"] }
+datafusion = "56.1"
+datafusion-cli = "56.1"
+datafusion-doc = "56.1"
+datafusion-macros = "56.1"
+datafusion-sqllogictest = "56.1"
+arrow = "60.3"
+parquet = { version = "60.3", features = ["variant_experimental"] }
 async-trait = "0.1"
 clap = { version = "4.6", features = ["derive"] }
 env_logger = "0.11"

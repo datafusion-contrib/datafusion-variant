@@ -102,10 +102,6 @@ FROM shredded_null_objects ORDER BY id;
 7 false true
 
 # Expect the same extraction results from shredded data.
-# TODO(variant_get): preserve the actual shredded output type in return-field
-# inference. Currently execution returns a struct with typed_value while
-# planning promises only metadata/value, so DataFusion rejects the result.
-skipif DataFusion
 query IBB
 SELECT id, variant_get(v, '$.a') IS NULL, is_variant_null(variant_get(v, '$.a'))
 FROM shredded_null_objects ORDER BY id;
@@ -134,8 +130,6 @@ FROM shredded_null_lists ORDER BY id;
 
 # Missing index versus a present Variant-null element. Index 1 also checks
 # out-of-bounds access on nonempty one-element lists.
-# TODO(variant_get): same shredded return-type mismatch as the object case above.
-skipif DataFusion
 query IBBBB
 SELECT id,
        variant_get(v, '$[0]') IS NULL, is_variant_null(variant_get(v, '$[0]')),
@@ -150,7 +144,7 @@ FROM shredded_null_lists ORDER BY id;
 6 false false false true
 7 false true false false
 
-# Keep the unshredded list controls executable while shredded getters are blocked.
+# Expect the same results from the unshredded copy.
 query IBBBB
 SELECT id,
        variant_get(original, '$[0]') IS NULL, is_variant_null(variant_get(original, '$[0]')),

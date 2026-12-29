@@ -34,7 +34,8 @@ conversion, so each limitation below applies to all of them.
 | A backtick-quoted name after `:`, such as ``v:`a b` ``, returns SQL NULL instead of the field. Arithmetic needs parentheses around a right-hand `:` access, as in `v:a::int + (v:b::int)`. | **Crate `:` planner and the DataFusion SQL parser.** [Field extraction cases 23, 29 and 39][t-fields]. |
 | Numeric strings, such as `"1"`, `"-0.0"` and `"inf"`, do not convert to integer or floating-point types. `variant_get` fails and `try_variant_get` returns NULL. | **Arrow conversion:** numeric targets do not parse strings. [Primitive cast cases][t-casts]. |
 | Strings do not convert to dates, numbers do not convert to timestamps, and Booleans do not convert to decimals. | **Arrow conversion:** these conversions are missing. [arrow-rs#10102](https://github.com/apache/arrow-rs/issues/10102), [primitive cast cases][t-casts]. |
-| Casting a number to a string fails, where Spark returns its text form. Use `to_json` for JSON text. | **Arrow conversion:** string targets accept only Variant strings. [arrow-rs#10024](https://github.com/apache/arrow-rs/issues/10024), [field extraction case 03][t-fields]. |
+| Casting a date, timestamp, binary value, array or object to a string fails, where Spark returns its text form. Use `to_json` for JSON text. | **Arrow conversion:** string targets accept only Variant strings, numbers and Booleans. [arrow-rs#10024](https://github.com/apache/arrow-rs/issues/10024). |
+| Floating-point values cast to strings can be formatted differently. `1e7` gives `10000000.0`, `1e20` gives `1e20` and infinity gives `inf`, where Spark gives `1.0E7`, `1.0E20` and `Infinity`. | **Arrow conversion:** Arrow does not use Java's number formatting. |
 | Nested Variant targets, such as `ARRAY<VARIANT>` or `STRUCT<a VARIANT>`, are rejected. | **Arrow conversion:** nested Variant fields are not supported, so the crate rejects them while planning. [`variant_get_sql_types.slt`][t-sql-types]. |
 | Type names follow DataFusion SQL. For example, Spark's `BINARY` is `BYTEA` here. | **DataFusion type planner:** type hints resolve like SQL casts. [Primitive cast cases][t-casts]. |
 | `coalesce(v, 'default')` does not coerce the string to Variant. Cast it explicitly with `CAST('default' AS VARIANT)`. | **DataFusion coercion:** Variant has no implicit coercion rules. [Field extraction case 39][t-fields]. |
@@ -45,7 +46,7 @@ conversion, so each limitation below applies to all of them.
 | Difference from Spark | Cause and evidence |
 | --- | --- |
 | `to_variant_object` drops fields whose value is NULL, where Spark keeps them as Variant null. Duplicate keys keep the last value, where Spark fails. | **Arrow `cast_to_variant`.** [arrow-rs#11947](https://github.com/apache/arrow-rs/issues/11947), [arrow-rs#11948](https://github.com/apache/arrow-rs/issues/11948), [conversion cases][t-conversions]. |
-| Arrays and structs that contain Variant values cannot be converted to Variant. | **Arrow `cast_to_variant`** has no support for nested Variant fields, and DataFusion's `named_struct` drops their extension metadata. [arrow-rs#11942](https://github.com/apache/arrow-rs/issues/11942), [conversion cases][t-conversions]. |
+| Converting an array or struct of Variant values written inline fails or gives a wrong result, as in `CAST([parse_json('1')] AS VARIANT)`. Columns of type `VARIANT[]` or `STRUCT<a VARIANT>` convert correctly. | **DataFusion:** `make_array` and `named_struct` drop the Variant extension metadata of their arguments. [apache/datafusion#21982](https://github.com/apache/datafusion/issues/21982), [conversion cases][t-conversions]. |
 | `to_json(v, options)` ignores its second argument, including `timeZone`. Timestamps are not formatted in the session time zone. | **Crate and Arrow:** the options are not read, and Arrow's serializer has no time zone setting. [arrow-rs#11945](https://github.com/apache/arrow-rs/issues/11945), [conversion cases][t-conversions]. |
 | `to_json` accepts only Variant. Spark also serializes arrays, maps and structs. | **Crate:** registering the Variant `to_json` replaces any other function with that name. Convert other values with `to_variant_object` first. |
 
@@ -59,12 +60,11 @@ except in the shredded cases below.
 
 | Difference from Spark | Cause and evidence |
 | --- | --- |
-| Reading a missing field from a shredded object as Variant returns Variant null instead of SQL NULL. Casting a shredded Variant null to a struct returns a struct of NULL fields instead of NULL. | **Arrow `variant_get`.** [arrow-rs#11191](https://github.com/apache/arrow-rs/issues/11191) and [arrow-rs#11301](https://github.com/apache/arrow-rs/issues/11301). [`variant_sql_type.slt`][t-variant-sql-type]. |
-| Some `variant_get` calls on shredded data, or on Variant columns stored as `Binary` or `LargeBinary`, fail because the result does not match the declared output type. | **Crate:** the declared return type does not always match what Arrow returns. [`variant_sql_type.slt`][t-variant-sql-type], [`is_variant_null.slt`][t-is-variant-null]. |
+| Casting a shredded Variant null to a struct returns a struct of NULL fields instead of NULL. | **Arrow `variant_get`.** [arrow-rs#11301](https://github.com/apache/arrow-rs/issues/11301). [`variant_sql_type.slt`][t-variant-sql-type]. |
+| Some `variant_get` calls on Variant columns stored as `Binary` or `LargeBinary` fail because the result does not match the declared output type. | **Crate:** the declared return type does not always match what Arrow returns. [`variant_sql_type.slt`][t-variant-sql-type]. |
 | `is_valid_variant` rejects some bytes that Spark accepts. It checks metadata, UTF-8, key order and uniqueness, offsets, nesting, and date and time ranges. | **Arrow validation** is stricter than Spark, and this crate keeps Arrow's rules. [`is_valid_variant.slt`][t-is-valid]. |
 | `variant_explode`, `variant_delete`, `variant_array_append`, `variant_insert` and their `try_` forms validate the whole input, so they reject malformed values that Spark never reads. | **Crate:** inputs are fully validated before they are traversed. [`variant_delete.slt`][t-delete], [`variant_array_append.slt`][t-array-append]. |
-| `variant_array_append` and `variant_insert` reject an array of Variant values, which Spark writes as a nested array. | **DataFusion and Arrow.** `make_array` drops the element's Variant extension ([apache/datafusion#21982](https://github.com/apache/datafusion/issues/21982)), and Arrow cannot convert nested Variant fields ([arrow-rs#11942](https://github.com/apache/arrow-rs/issues/11942)). [`variant_array_append.slt`][t-array-append], [`variant_insert.slt`][t-insert]. |
-| Malformed shredded metadata can panic while a value is reconstructed. | **Arrow `unshred_variant`.** [arrow-rs#11069](https://github.com/apache/arrow-rs/issues/11069). |
+| `variant_array_append` and `variant_insert` reject an inline array of Variant values, such as `[parse_json('1')]`, which Spark writes as a nested array. | **DataFusion.** `make_array` drops the element's Variant extension. [apache/datafusion#21982](https://github.com/apache/datafusion/issues/21982). [`variant_array_append.slt`][t-array-append], [`variant_insert.slt`][t-insert]. |
 
 ## Beyond Spark 4.2
 
@@ -104,7 +104,6 @@ fixes and their releases are tracked in
 [t-explode]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_explode.slt
 [t-conversions]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/spark_variant_conversions.slt
 [t-variant-sql-type]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_sql_type.slt
-[t-is-variant-null]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/is_variant_null.slt
 [t-is-valid]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/is_valid_variant.slt
 [t-delete]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_delete.slt
 [t-array-append]: https://github.com/datafusion-contrib/datafusion-variant/blob/main/tests/test_files/variant_array_append.slt

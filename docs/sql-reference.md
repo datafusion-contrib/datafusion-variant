@@ -30,8 +30,7 @@ NULL stays SQL NULL; Variant null is valid.
 
 Invalid storage schemas and unsupported reconstruction raise errors. Arrow validation is
 stricter than Spark for metadata, UTF-8, object keys, offsets, nesting, and date/time
-ranges. Malformed shredded metadata can still panic in Arrow; see
-[#11069](https://github.com/apache/arrow-rs/issues/11069).
+ranges.
 
 | | |
 | --- | --- |
@@ -208,7 +207,7 @@ ignored; serialization options are not implemented.
 
 Converts an array, struct, or string-keyed map to VARIANT. Structs and maps become unordered objects. SQL NULL inputs remain SQL NULL; null array elements become Variant null.
 
-Unlike Spark, null object fields are currently omitted and duplicate object keys are not rejected. Nested VARIANT inputs are not supported.
+Unlike Spark, null object fields are currently omitted and duplicate object keys are not rejected.
 
 Use CAST(value AS VARIANT) for scalar inputs.
 

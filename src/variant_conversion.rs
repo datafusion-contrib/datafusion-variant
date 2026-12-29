@@ -36,7 +36,7 @@ pub fn register_variant_conversion_functions(ctx: &mut SessionContext) -> Result
     doc_section(label = "Variant Functions"),
     description = "Converts an array, struct, or string-keyed map to VARIANT. Structs and maps become unordered objects. SQL NULL inputs remain SQL NULL; null array elements become Variant null.
 
-Unlike Spark, null object fields are currently omitted and duplicate object keys are not rejected. Nested VARIANT inputs are not supported.
+Unlike Spark, null object fields are currently omitted and duplicate object keys are not rejected.
 
 Use CAST(value AS VARIANT) for scalar inputs.",
     syntax_example = "to_variant_object(expression)",
@@ -196,10 +196,7 @@ impl FunctionRewrite for VariantConversionRewrite {
 // https://github.com/apache/arrow-rs/issues/11946
 pub(crate) fn validate_source(field: &Field, allow_objects: bool) -> Result<()> {
     if is_variant(field) {
-        // TODO(arrow-rs): teach cast_to_variant to honor nested Variant extension
-        // fields instead of serializing their metadata/value storage as objects.
-        // https://github.com/apache/arrow-rs/issues/11942
-        return plan_err!("Nested VARIANT conversion requires Arrow kernel support");
+        return Ok(());
     }
     match field.data_type() {
         data_type if data_type.is_numeric() || data_type.is_string() || data_type.is_binary() => {
