@@ -2,10 +2,17 @@
 
 //! Getters on shredded paths read only the shredded leaves.
 
+use datafusion::arrow::array::{
+    Array, ArrayRef, BinaryViewArray, Int64Array, RecordBatch, StructArray,
+};
+use datafusion::arrow::buffer::NullBuffer;
+use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::arrow::util::pretty::pretty_format_batches;
+use datafusion::parquet::arrow::ArrowWriter;
 use datafusion::physical_plan::{ExecutionPlan, collect};
 use datafusion::prelude::SessionContext;
 use datafusion_variant::register_all;
+use parquet_variant_compute::VariantType;
 use std::sync::Arc;
 
 async fn setup() -> (SessionContext, tempfile::TempDir) {
@@ -104,6 +111,72 @@ async fn shredded_getters_read_fewer_bytes() {
             "{sql}: scanned {bytes} bytes, full read is {full_bytes}"
         );
     }
+}
+
+/// The `value` column of a shredded field is optional in the Variant spec.
+/// `COPY` always writes it, so this test builds the file by hand.
+#[tokio::test]
+async fn shredded_field_without_value_column() {
+    // Rows: {"x": 1}, {}, NULL
+    let x: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, None]));
+    let x = StructArray::from(vec![(
+        Arc::new(Field::new("typed_value", DataType::Int64, true)),
+        x,
+    )]);
+    let typed_value = StructArray::from(vec![(
+        Arc::new(Field::new("x", x.data_type().clone(), false)),
+        Arc::new(x) as ArrayRef,
+    )]);
+    // Version 1 metadata with the single field name "x".
+    let metadata = BinaryViewArray::from(vec![b"\x01\x01\x00\x01x".as_slice(); 3]);
+    let v = StructArray::new(
+        vec![
+            Field::new("metadata", DataType::BinaryView, false),
+            Field::new("typed_value", typed_value.data_type().clone(), true),
+        ]
+        .into(),
+        vec![Arc::new(metadata), Arc::new(typed_value)],
+        Some(NullBuffer::from(vec![true, true, false])),
+    );
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("v", v.data_type().clone(), true).with_extension_type(VariantType),
+    ]));
+    let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(v)]).unwrap();
+    let file = tempfile::Builder::new()
+        .suffix(".parquet")
+        .tempfile()
+        .unwrap();
+    let mut writer = ArrowWriter::try_new(file.reopen().unwrap(), schema, None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+
+    let mut ctx = SessionContext::new();
+    register_all(&mut ctx).unwrap();
+    ctx.sql(&format!(
+        "CREATE EXTERNAL TABLE p STORED AS PARQUET LOCATION '{}'",
+        file.path().display()
+    ))
+    .await
+    .unwrap();
+    let (result, _, _) = run(
+        &ctx,
+        "SELECT try_variant_get(v, '$.x', 'BIGINT') AS typed,
+                try_variant_get(v, '$.x', 'VARCHAR') AS converted,
+                to_json(variant_get(v, '$.x')) AS json
+         FROM p",
+    )
+    .await;
+    assert_eq!(
+        result,
+        "\
++-------+-----------+------+
+| typed | converted | json |
++-------+-----------+------+
+| 1     | 1         | 1    |
+|       |           |      |
+|       |           |      |
++-------+-----------+------+"
+    );
 }
 
 /// Prints whether a filter on a shredded getter reaches the scan and prunes

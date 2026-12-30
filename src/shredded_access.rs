@@ -136,6 +136,10 @@ pub(crate) fn rewrite_shredded_getter(
         .map(|_| leaf(&["typed_value"]))
         .transpose()?;
 
+    if value.is_none() && typed_value.is_none() {
+        return Ok(None);
+    }
+
     let assembled = |typed_value: Option<Arc<dyn PhysicalExpr>>| -> Arc<dyn PhysicalExpr> {
         Arc::new(VariantFromPartsExpr::new(
             Arc::clone(&metadata),
@@ -163,6 +167,10 @@ pub(crate) fn rewrite_shredded_getter(
         && let Some(typed) = &typed_value
         && typed.data_type(file_schema)? == *return_field.data_type()
     {
+        // Without a `value` column every present row is in the typed column.
+        if value.is_none() {
+            return Ok(Some(Arc::clone(typed)));
+        }
         let when = is_not_null(Arc::clone(typed))?;
         let fallback = getter(assembled(None));
         return Ok(Some(Arc::new(CaseExpr::try_new(
