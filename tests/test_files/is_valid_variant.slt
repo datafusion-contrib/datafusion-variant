@@ -159,10 +159,10 @@ SELECT id, is_valid_variant(v) FROM missing_shredded_key ORDER BY id;
 1 true
 2 false
 
-statement error (?i)metadata
+statement error Field name 'x' not found in metadata dictionary
 SELECT schema_of_variant(v) FROM missing_shredded_key;
 
-statement error (?i)metadata
+statement error Field name 'x' not found in metadata dictionary
 SELECT * FROM missing_shredded_key t, LATERAL variant_explode(t.v);
 
 # Arrow also accepts the time primitive, which the pinned Spark rejects.

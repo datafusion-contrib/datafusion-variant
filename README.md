@@ -74,7 +74,7 @@ tasks: converting JSON, querying fields, and reading and writing Parquet.
 
 The major version of `datafusion-variant` matches the major version of
 DataFusion. For example, `datafusion-variant` `56.a.b` works with DataFusion
-`56.x.y`, from the minimum version in `Cargo.toml`, currently `56.1`.
+`56.x.y`.
 
 Minor and patch versions are independent of DataFusion's: `datafusion-variant`
 `56.1.0` has no relationship to DataFusion `56.1.0`.
