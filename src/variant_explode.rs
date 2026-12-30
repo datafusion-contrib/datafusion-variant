@@ -32,7 +32,7 @@ use parquet_variant_compute::{VariantArray, VariantValueArrayBuilder, unshred_va
 use sqlparser::ast::{FunctionArg, FunctionArgExpr, TableFactor};
 
 use crate::{
-    shared::{try_field_as_variant_array, try_parse_binary_columnar},
+    shared::{try_field_as_variant_or_null, try_parse_binary_columnar},
     variant_type::variant_field,
 };
 
@@ -314,9 +314,7 @@ impl ScalarUDFImpl for VariantExplodeEntries {
 
     fn return_field_from_args(&self, args: ReturnFieldArgs) -> Result<FieldRef> {
         let [field] = take_function_args(self.name(), args.arg_fields)?;
-        if field.data_type() != &DataType::Null {
-            try_field_as_variant_array(field)?;
-        }
+        try_field_as_variant_or_null(field)?;
         Ok(Arc::new(Field::new(
             self.name(),
             self.return_type(&[])?,

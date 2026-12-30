@@ -19,7 +19,7 @@ use datafusion_macros::user_doc;
 use parquet_variant_compute::{VariantArray, variant_to_json};
 use parquet_variant_json::VariantToJson;
 
-use crate::shared::try_field_as_variant_array;
+use crate::shared::try_field_as_variant_or_null;
 
 /// Serializes a Variant value as JSON, preserving SQL NULL.
 #[user_doc(
@@ -90,7 +90,11 @@ impl ScalarUDFImpl for VariantToJsonUdf {
             .first()
             .ok_or_else(|| exec_datafusion_err!("empty argument, expected 1 argument"))?;
 
-        try_field_as_variant_array(field.as_ref())?;
+        try_field_as_variant_or_null(field.as_ref())?;
+
+        if field.data_type() == &DataType::Null {
+            return Ok(ColumnarValue::Scalar(ScalarValue::Utf8View(None)));
+        }
 
         // TODO: Parse and validate the optional options map instead of ignoring it.
         // Spark's Variant serializer uses its timeZone option when formatting timestamps.
@@ -200,5 +204,24 @@ mod tests {
 
         let json: Value = serde_json::from_str(j.as_str()).unwrap();
         assert_eq!(json, expected_json);
+    }
+
+    #[test]
+    fn test_to_json_udf_empty_null_array() {
+        use arrow::array::NullArray;
+
+        let udf = VariantToJsonUdf::default();
+        let args = ScalarFunctionArgs {
+            args: vec![ColumnarValue::Array(Arc::new(NullArray::new(0)))],
+            return_field: Arc::new(Field::new("result", DataType::Utf8View, true)),
+            arg_fields: vec![Arc::new(Field::new("input", DataType::Null, true))],
+            number_rows: 0,
+            config_options: Default::default(),
+        };
+
+        let result = udf.invoke_with_args(args).unwrap();
+        let array = result.into_array(0).unwrap();
+        assert_eq!(array.len(), 0);
+        assert_eq!(array.data_type(), &DataType::Utf8View);
     }
 }
