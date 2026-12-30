@@ -187,6 +187,30 @@ SELECT count(*) FROM empty_saved;
 ----
 0
 
+# A shredding spec formatted over several lines puts literal newlines inside
+# the JSON strings. That must parse the same as the single line form.
+query I
+COPY events TO '$__TEST_DIR__/multiline.parquet' STORED AS PARQUET
+OPTIONS ('variant.shredding' '{"Event": "
+  STRUCT<
+    service VARCHAR,
+    status BIGINT
+  >
+"}');
+----
+6
+
+query TT
+SELECT DISTINCT replace(path_in_schema, '"', '') AS path, type
+FROM parquet_metadata('$__TEST_DIR__/multiline.parquet')
+WHERE replace(path_in_schema, '"', '') LIKE 'Event.typed_value%'
+ORDER BY path;
+----
+Event.typed_value.service.typed_value BYTE_ARRAY
+Event.typed_value.service.value BYTE_ARRAY
+Event.typed_value.status.typed_value INT64
+Event.typed_value.status.value BYTE_ARRAY
+
 # Validate COPY options, including unsupported layouts with no input rows.
 
 statement error Unknown Variant write option

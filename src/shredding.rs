@@ -2,7 +2,7 @@
 
 //! Explicit Variant storage layouts for Parquet COPY statements.
 
-use std::{any::Any, collections::BTreeMap, sync::Arc};
+use std::{any::Any, borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use arrow::array::new_empty_array;
 use arrow_schema::{DataType, FieldRef};
@@ -109,9 +109,7 @@ impl AnalyzerRule for VariantShredding {
             if !copy.file_type.get_ext().eq_ignore_ascii_case("parquet") {
                 return plan_err!("SHREDDING is only supported for COPY to Parquet");
             }
-            let layouts: BTreeMap<String, String> = serde_json::from_str(&option).map_err(|e| {
-                plan_datafusion_err!("SHREDDING must be a JSON object mapping column names to SQL types: {e}")
-            })?;
+            let layouts = parse_shredding_layouts(&option)?;
             let schema = copy.input.schema();
             let type_config = SqlTypeConfig::from(config);
             let mut expressions: Vec<_> = schema.columns().into_iter().map(Expr::Column).collect();
@@ -143,6 +141,93 @@ impl AnalyzerRule for VariantShredding {
             Ok(Transformed::yes(plan))
         })
         .data()
+    }
+}
+
+/// Parses the `variant.shredding` option value into column layouts.
+///
+/// The value is a JSON object, but a spec written across several lines of SQL
+/// puts literal newlines inside the JSON strings, which strict JSON rejects.
+/// Escaping control characters inside strings first lets users format a long
+/// layout over multiple lines instead of keeping it on one line.
+fn parse_shredding_layouts(option: &str) -> Result<BTreeMap<String, String>> {
+    serde_json::from_str(&escape_control_chars_in_strings(option)).map_err(|e| {
+        plan_datafusion_err!(
+            "SHREDDING must be a JSON object mapping column names to SQL types: {e}"
+        )
+    })
+}
+
+/// Returns `input` with literal control characters inside JSON strings
+/// replaced by their escape sequences. Characters outside strings, and
+/// existing escape sequences, are left unchanged.
+fn escape_control_chars_in_strings(input: &str) -> Cow<'_, str> {
+    if !input.chars().any(char::is_control) {
+        return Cow::Borrowed(input);
+    }
+    let mut escaped = String::with_capacity(input.len());
+    let mut in_string = false;
+    let mut after_backslash = false;
+    for c in input.chars() {
+        if in_string && !after_backslash && c.is_control() {
+            match c {
+                '\n' => escaped.push_str(r"\n"),
+                '\r' => escaped.push_str(r"\r"),
+                '\t' => escaped.push_str(r"\t"),
+                _ => escaped.push_str(&format!("\\u{:04x}", c as u32)),
+            }
+            continue;
+        }
+        escaped.push(c);
+        if in_string {
+            if after_backslash {
+                after_backslash = false;
+            } else if c == '\\' {
+                after_backslash = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+        }
+    }
+    Cow::Owned(escaped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shredding_layouts_allow_newlines_in_strings() {
+        let layouts = parse_shredding_layouts(
+            "{\"data\": \"\n  STRUCT<commit STRUCT<collection VARCHAR>>\n\"}",
+        )
+        .unwrap();
+        assert_eq!(
+            layouts["data"],
+            "\n  STRUCT<commit STRUCT<collection VARCHAR>>\n"
+        );
+    }
+
+    #[test]
+    fn shredding_layouts_allow_tabs_and_carriage_returns() {
+        let layouts = parse_shredding_layouts("{\"v\": \"STRUCT<a\tBIGINT>\r\"}").unwrap();
+        assert_eq!(layouts["v"], "STRUCT<a\tBIGINT>\r");
+    }
+
+    #[test]
+    fn shredding_layouts_keep_existing_escapes() {
+        // An escaped quote must not end the string early, and an escaped
+        // newline stays a newline in the parsed value.
+        let layouts = parse_shredding_layouts(r#"{"v": "STRUCT<\"a\" BIGINT>\n"}"#).unwrap();
+        assert_eq!(layouts["v"], "STRUCT<\"a\" BIGINT>\n");
+    }
+
+    #[test]
+    fn shredding_layouts_reject_invalid_specs() {
+        assert!(parse_shredding_layouts("not json").is_err());
+        assert!(parse_shredding_layouts(r#"{"v": 1}"#).is_err());
     }
 }
 
