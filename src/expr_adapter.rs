@@ -31,6 +31,7 @@ use datafusion::physical_expr_adapter::{
 use datafusion::physical_plan::ColumnarValue;
 use parquet_variant_compute::{VariantArray, shred_variant, unshred_variant};
 
+use crate::shredded_access::rewrite_shredded_getter;
 use crate::variant_type::is_variant;
 
 /// Adapts the output of Parquet files whose Variant shredding layout differs
@@ -168,15 +169,23 @@ impl PhysicalExprAdapter for VariantExprAdapter {
         let mut placeholders = Vec::new();
         let expr = expr
             .transform_down(|expr| {
-                let Some(column) = expr.downcast_ref::<Column>() else {
-                    return Ok(Transformed::no(expr));
+                let replacement = match rewrite_shredded_getter(&expr, &self.physical_file_schema)?
+                {
+                    Some(getter) => getter,
+                    None => {
+                        let Some(column) = expr.downcast_ref::<Column>() else {
+                            return Ok(Transformed::no(expr));
+                        };
+                        let Some(reshred) = self.reshred_expr(column) else {
+                            return Ok(Transformed::no(expr));
+                        };
+                        reshred
+                    }
                 };
-                let Some(reshred) = self.reshred_expr(column) else {
-                    return Ok(Transformed::no(expr));
-                };
+                let reshred = replacement;
                 let placeholder: Arc<dyn PhysicalExpr> = Arc::new(Placeholder {
                     id: placeholders.len(),
-                    data_type: reshred.data_type(&self.physical_file_schema)?,
+                    field: reshred.return_field(&self.physical_file_schema)?,
                 });
                 placeholders.push(reshred);
                 Ok(Transformed::new(placeholder, true, TreeNodeRecursion::Jump))
@@ -239,7 +248,7 @@ impl VariantExprAdapter {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Placeholder {
     id: usize,
-    data_type: DataType,
+    field: FieldRef,
 }
 
 impl Display for Placeholder {
@@ -250,11 +259,15 @@ impl Display for Placeholder {
 
 impl PhysicalExpr for Placeholder {
     fn data_type(&self, _input_schema: &Schema) -> Result<DataType> {
-        Ok(self.data_type.clone())
+        Ok(self.field.data_type().clone())
     }
 
     fn nullable(&self, _input_schema: &Schema) -> Result<bool> {
         Ok(true)
+    }
+
+    fn return_field(&self, _input_schema: &Schema) -> Result<FieldRef> {
+        Ok(Arc::clone(&self.field))
     }
 
     fn evaluate(&self, _batch: &RecordBatch) -> Result<ColumnarValue> {
