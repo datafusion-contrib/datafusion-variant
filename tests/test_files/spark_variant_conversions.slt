@@ -82,9 +82,9 @@ SELECT to_variant_object(named_struct(
 statement error requires an array, struct, or map
 SELECT to_variant_object(1);
 
-# Pending upstream kernel support: preserve Spark's expected result rather than
-# recording the physical metadata/value serialization as acceptable behavior.
-# https://github.com/apache/arrow-rs/issues/11942
+# make_array drops the elements' Variant extension, so they look like structs.
+# Arrays that keep it convert; see nested_list_input below.
+# https://github.com/apache/datafusion/issues/21982
 skipif DataFusion
 query ?
 SELECT CAST([parse_json('{"a":1,"b":[1,2,3]}'),
@@ -118,11 +118,50 @@ statement error Cannot convert.*Interval
 SELECT CAST(v AS VARIANT) FROM unsupported_conversion_input;
 
 # A declared nested extension field keeps metadata that constructors may drop.
+# As with other null fields, a SQL NULL child is omitted (arrow-rs#11947).
 statement ok
-CREATE TABLE nested_conversion_input (v STRUCT<child VARIANT>);
+CREATE TABLE nested_conversion_input (id INT, v STRUCT<child VARIANT>);
 
-statement error Nested VARIANT conversion requires Arrow kernel support
-SELECT to_variant_object(v) FROM nested_conversion_input;
+statement ok
+INSERT INTO nested_conversion_input VALUES
+  (1, named_struct('child', parse_json('{"a":[1,null]}'))),
+  (2, named_struct('child', parse_json('null'))),
+  (3, named_struct('child', parse_json(NULL))),
+  (4, NULL);
+
+query I? rowsort
+SELECT id, to_variant_object(v) FROM nested_conversion_input;
+----
+1 {"child":{"a":[1,null]}}
+2 {"child":null}
+3 {}
+4 NULL
+
+statement error use to_variant_object
+SELECT CAST(v AS VARIANT) FROM nested_conversion_input;
+
+statement ok
+CREATE TABLE nested_list_input (id INT, v VARIANT[]);
+
+statement ok
+INSERT INTO nested_list_input VALUES
+  (1, [parse_json('{"a":1,"b":[1,2,3]}'), parse_json('{"c":true,"d":{"e":"str"}}')]),
+  (2, [parse_json('null'), parse_json(NULL)]),
+  (3, NULL);
+
+query I?? rowsort
+SELECT id, CAST(v AS VARIANT) AS strict, TRY_CAST(v AS VARIANT) AS safe FROM nested_list_input;
+----
+1 [{"a":1,"b":[1,2,3]},{"c":true,"d":{"e":"str"}}] [{"a":1,"b":[1,2,3]},{"c":true,"d":{"e":"str"}}]
+2 [null,null] [null,null]
+3 NULL NULL
+
+query ??
+SELECT variant_insert(parse_json('{}'), '$.a', v),
+       variant_array_append(parse_json('[]'), '$', v)
+FROM nested_list_input WHERE id = 1;
+----
+{"a":[{"a":1,"b":[1,2,3]},{"c":true,"d":{"e":"str"}}]} [[{"a":1,"b":[1,2,3]},{"c":true,"d":{"e":"str"}}]]
 
 statement error requires an array, struct, or map
 SELECT to_variant_object(parse_json('{}'));
@@ -182,8 +221,7 @@ SELECT to_variant_object(named_struct('a', CAST(NULL AS INT)));
 {"a":null}
 
 # DataFusion named_struct currently loses the nested Variant extension metadata.
-# Once preserved, Arrow also needs the nested Variant conversion support above.
-# https://github.com/apache/arrow-rs/issues/11942
+# Structs that keep it convert; see nested_conversion_input above.
 skipif DataFusion
 query ?
 SELECT to_variant_object(named_struct('v', parse_json('1')));

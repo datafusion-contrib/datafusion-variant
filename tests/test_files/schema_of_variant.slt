@@ -280,8 +280,6 @@ SELECT schema_of_variant(variant_array_append(variant_array_append(parse_json('[
 ARRAY<DECIMAL(38,0)>
 
 # Spark JSON: [1.1, 11111111111111111111111111111111111111]
-# TODO: Arrow 59 JSON parsing does not preserve Spark decimal encodings.
-skipif DataFusion
 query T
 SELECT schema_of_variant(parse_json('[1.1, 11111111111111111111111111111111111111]'));
 ----

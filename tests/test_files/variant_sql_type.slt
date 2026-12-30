@@ -146,11 +146,7 @@ statement ok
 CREATE TABLE sql_variant_shredded AS
 SELECT id, variant_get(v, '$.a', 'VARIANT') AS got FROM shredded_null_objects;
 
-# TODO(#71, arrow-rs): Native Variant-target extraction loses the distinction
-# between missing paths and Variant null in shredded input. Keep parity pending
-# an upstream fix; do not normalize the kernel output locally.
-# https://github.com/apache/arrow-rs/pull/11504
-skipif DataFusion
+# Missing paths stay distinct from Variant null in shredded objects and lists.
 query B
 SELECT bool_and(to_json(got) IS NOT DISTINCT FROM
                 to_json(variant_get(original, '$.a')))
@@ -158,11 +154,6 @@ FROM sql_variant_shredded JOIN shredded_null_objects USING (id);
 ----
 true
 
-# TODO(#71, arrow-rs): Native Variant-target extraction loses the distinction
-# between missing paths and Variant null in shredded input. Keep parity pending
-# an upstream fix; do not normalize the kernel output locally.
-# https://github.com/apache/arrow-rs/pull/11052
-skipif DataFusion
 query BB
 SELECT bool_and(to_json(variant_get(v, '$[0]', 'VARIANT')) IS NOT DISTINCT FROM
                 to_json(variant_get(original, '$[0]'))),

@@ -152,6 +152,19 @@ FROM variant_validation_inputs WHERE id IN (1, 5, 6, 7) ORDER BY id;
 6 false
 7 NULL
 
+# A shredded field name missing from the metadata only affects its own row.
+query IB
+SELECT id, is_valid_variant(v) FROM missing_shredded_key ORDER BY id;
+----
+1 true
+2 false
+
+statement error Field name 'x' not found in metadata dictionary
+SELECT schema_of_variant(v) FROM missing_shredded_key;
+
+statement error Field name 'x' not found in metadata dictionary
+SELECT * FROM missing_shredded_key t, LATERAL variant_explode(t.v);
+
 # Arrow also accepts the time primitive, which the pinned Spark rejects.
 query B
 SELECT is_valid_variant(CAST(arrow_cast('12:34:56', 'Time64(Microsecond)') AS VARIANT));

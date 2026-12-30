@@ -224,8 +224,8 @@ statement error does not accept structs or maps
 SELECT variant_insert(parse_json('{}'), '$.a', map(['x'], [1]));
 
 # Spark accepts arrays of VARIANT. Here make_array drops the element's Variant
-# extension (https://github.com/apache/datafusion/issues/21982), and the Arrow
-# cast kernel lacks nested Variant support (https://github.com/apache/arrow-rs/issues/11942).
+# extension (https://github.com/apache/datafusion/issues/21982). Declared
+# VARIANT[] columns work; see spark_variant_conversions.slt.
 statement error does not accept structs or maps
 SELECT variant_insert(parse_json('{}'), '$.a', [parse_json('1')]);
 

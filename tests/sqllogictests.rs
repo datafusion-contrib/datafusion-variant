@@ -2,9 +2,10 @@
 
 use arrow::array::{
     Array, ArrayRef, BinaryViewArray, Int32Array, Int64Array, StringArray, StructArray,
-    new_null_array,
+    cast::AsArray, new_null_array,
 };
 use arrow::buffer::NullBuffer;
+use arrow::compute::cast;
 use arrow::datatypes::{DataType, Field, FieldRef, Schema};
 use arrow::record_batch::RecordBatch;
 use datafusion::prelude::*;
@@ -171,6 +172,31 @@ fn register_variant_validation_fixture(ctx: &SessionContext) -> datafusion::erro
         "variant_validation_inputs",
         RecordBatch::from(StructArray::from(columns)),
     )?;
+
+    // `{"x":1}` shredded twice; the second row's metadata lacks the key `x`.
+    let json: ArrayRef = Arc::new(StringArray::from(vec![r#"{"x":1}"#; 2]));
+    let target = DataType::Struct(vec![Field::new("x", DataType::Int64, true)].into());
+    let shredded = shred_variant(&json_to_variant(&json)?, &target)?;
+    let field = shredded.field("v");
+    let valid = cast(shredded.metadata_column(), &DataType::BinaryView)?;
+    let (fields, mut children, nulls) = shredded.into_inner().into_parts();
+    let (index, metadata) = fields.find("metadata").expect("Variant metadata");
+    let metadata_column: ArrayRef = Arc::new(BinaryViewArray::from_iter_values([
+        valid.as_binary_view().value(0),
+        empty,
+    ]));
+    children[index] = cast(&metadata_column, metadata.data_type())?;
+    let batch = RecordBatch::try_new(
+        Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int32, false),
+            field,
+        ])),
+        vec![
+            Arc::new(Int32Array::from_iter_values(1..=2)),
+            Arc::new(StructArray::new(fields, children, nulls)),
+        ],
+    )?;
+    ctx.register_batch("missing_shredded_key", batch)?;
     Ok(())
 }
 

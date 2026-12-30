@@ -26,7 +26,6 @@ use crate::shared::try_field_as_variant_array;
 /// object-key ordering/uniqueness, container offsets, nesting, and date/time ranges.
 /// Arrow also accepts time/nanosecond primitive types not recognized by the pinned
 /// Spark revision. Invalid storage schemas and unsupported reconstruction remain errors.
-/// Malformed shredded metadata can still panic in Arrow (see the TODO below).
 #[user_doc(
     doc_section(label = "Variant Functions"),
     description = "Validates a Variant value using Arrow validation. Returns false for malformed bytes. SQL
@@ -34,8 +33,7 @@ NULL stays SQL NULL; Variant null is valid.
 
 Invalid storage schemas and unsupported reconstruction raise errors. Arrow validation is
 stricter than Spark for metadata, UTF-8, object keys, offsets, nesting, and date/time
-ranges. Malformed shredded metadata can still panic in Arrow; see
-[#11069](https://github.com/apache/arrow-rs/issues/11069).",
+ranges.",
     syntax_example = "is_valid_variant(value)",
     sql_example = r#"```sql
 > SELECT is_valid_variant(parse_json('null')) AS valid;
@@ -80,9 +78,6 @@ fn validate_array(array: &VariantArray) -> Result<BooleanArray> {
                 // Reconstruct one row at a time so returned errors only affect that row.
                 // TODO: reuse a fallible row decoder to avoid rebuilding arrays per row:
                 // https://github.com/apache/arrow-rs/issues/11260
-                // TODO: adopt Arrow's fix for missing shredded field names in metadata;
-                // the kernel currently panics instead of returning an error here:
-                // https://github.com/apache/arrow-rs/issues/11069
                 unshredded = match unshred_variant(&array.slice(i, 1)) {
                     Ok(row) => row,
                     Err(error @ ArrowError::NotYetImplemented(_)) => return Err(error.into()),

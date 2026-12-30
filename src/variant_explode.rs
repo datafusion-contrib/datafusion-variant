@@ -352,8 +352,6 @@ fn explode_entries(array: &VariantArray) -> Result<ListArray> {
         .is_some_and(|typed| typed.data_type() != &DataType::Null)
     {
         // Inherits Arrow's unsupported-layout errors.
-        // TODO: Adopt Arrow's fix for the missing-metadata-key panic when available:
-        // https://github.com/apache/arrow-rs/issues/11069
         unshredded = unshred_variant(array)?;
         &unshredded
     } else {
@@ -377,8 +375,8 @@ fn explode_entries(array: &VariantArray) -> Result<ListArray> {
             // Arrow's fallible decoder validates the entire value, including nested
             // children. This is stricter than Spark's lazy container traversal.
             // TODO: Use fallible shallow views to read and copy immediate children
-            // without recursive validation once the API is available in our dependency:
-            // https://github.com/apache/arrow-rs/pull/11511
+            // without recursive validation:
+            // https://github.com/apache/arrow-rs/pull/12309
             let value = Variant::try_new(metadata.value(row), bytes.unwrap_or(&[0]))?;
             let mut append =
                 |pos: usize, key: Option<&str>, value: Variant<'_, '_>| -> Result<()> {

@@ -121,8 +121,6 @@ impl ValidatedVariants {
             .typed_value_column()
             .is_some_and(|typed| typed.data_type() != &DataType::Null)
         {
-            // TODO: adopt Arrow's missing-metadata-key panic fix:
-            // https://github.com/apache/arrow-rs/issues/11069
             unshred_variant(&array)?
         } else {
             array

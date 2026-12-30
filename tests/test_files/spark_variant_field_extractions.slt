@@ -37,8 +37,6 @@ select int_price_variant:price::decimal(5, 2) from variant_test_data;
 
 # Spark case 03
 # Spark schema: struct<price:string>
-# TODO: The Variant kernel cannot yet convert a numeric value to a string.
-skipif DataFusion
 query T
 select int_price_variant:price::string from variant_test_data;
 ----
